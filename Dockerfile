@@ -4,6 +4,12 @@ WORKDIR /usr/src/app
 COPY package.json yarn.lock ./
 RUN yarn install --frozen-lockfile
 COPY . .
+# Render serves the app from the site root, not from /player/.
+ENV BASE_PATH=/
+# Render passes env vars to the Docker build only when they are declared as ARG here.
+# Set these two in Render's Environment tab.
+ARG VITE_SPOTIFY_CLIENT_ID
+ARG VITE_SPOTIFY_REDIRECT_URL
 RUN yarn run build
 
 # production environment
