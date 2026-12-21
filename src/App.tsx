@@ -3,9 +3,7 @@ import './styles/App.scss';
 
 // Utils
 import i18next from 'i18next';
-import { FC, Suspense, lazy, memo, useCallback, useEffect, useMemo, useRef } from 'react';
-import { getFromLocalStorageWithExpiry } from './utils/localstorage';
-import { getRefreshToken } from './utils/spotify/login';
+import { Suspense, lazy, memo, useCallback, useEffect, useMemo, useRef } from 'react';
 
 // Components
 import { ConfigProvider } from 'antd';
@@ -16,16 +14,13 @@ import { Route, BrowserRouter as Router, Routes, useLocation } from 'react-route
 import { Provider } from 'react-redux';
 import { uiActions } from './store/slices/ui';
 import { PersistGate } from 'redux-persist/integration/react';
-import { authActions, loginToSpotify } from './store/slices/auth';
-import { persistor, store, useAppDispatch, useAppSelector } from './store/store';
+import { persistor, store, useAppSelector } from './store/store';
 
-// Spotify
-import WebPlayback, { WebPlaybackProps } from './utils/spotify/webPlayback';
+// Playback (Synx)
+import * as player from './synx/player';
 
 // Pages
 import SearchContainer from './pages/Search/Container';
-import { playerService } from './services/player';
-import { Spinner } from './components/spinner/spinner';
 
 const Home = lazy(() => import('./pages/Home'));
 const Page404 = lazy(() => import('./pages/404'));
@@ -50,72 +45,15 @@ const SearchPageArtists = lazy(() => import('./pages/Search/Artists'));
 const RecentlySearched = lazy(() => import('./pages/Search/RecentlySearched'));
 
 window.addEventListener('resize', () => {
-  const vh = window.innerWidth;
-  if (vh < 950) {
+  const vw = window.innerWidth;
+  if (vw < 950) {
     store.dispatch(uiActions.collapseLibrary());
   }
-});
-
-const SpotifyContainer: FC<{ children: any }> = memo(({ children }) => {
-  const dispatch = useAppDispatch();
-
-  const user = useAppSelector((state) => !!state.auth.user);
-  const token = useAppSelector((state) => state.auth.token);
-  const requesting = useAppSelector((state) => state.auth.requesting);
-
-  useEffect(() => {
-    const tokenInLocalStorage = getFromLocalStorageWithExpiry('access_token');
-    dispatch(authActions.setToken({ token: tokenInLocalStorage }));
-
-    if (tokenInLocalStorage) {
-      dispatch(authActions.fetchUser());
-    } else {
-      dispatch(loginToSpotify());
-    }
-  }, [dispatch]);
-
-  const webPlaybackSdkProps: WebPlaybackProps = useMemo(
-    () => ({
-      playerAutoConnect: true,
-      playerInitialVolume: 1.0,
-      playerRefreshRateMs: 1000,
-      playerName: 'Spotify React Player',
-      onPlayerRequestAccessToken: async () => {
-        // Always give the SDK a *fresh* token. Returning the in-memory redux token can hand it
-        // an expired one, which 401s on the SDK's internal `melody/v1/check_scope` call. Prefer
-        // the still-valid stored token; refresh it if it has expired.
-        const stored = getFromLocalStorageWithExpiry('access_token') as string | null;
-        if (stored) return stored;
-        const refreshed = (await getRefreshToken()) as string | null;
-        return refreshed || token || '';
-      },
-      onPlayerLoading: () => {},
-      onPlayerWaitingForDevice: () => {
-        dispatch(authActions.setPlayerLoaded({ playerLoaded: true }));
-      },
-      onPlayerError: (e) => {
-        // Don't re-login on every player error. Non-Premium accounts emit `account_error`
-        // ("premium required") and failed transfers emit errors on each attempt — calling
-        // loginToSpotify() here caused an endless re-login loop. Just surface it; token
-        // refresh is handled by the axios 401 interceptor + onPlayerRequestAccessToken.
-        console.warn('Spotify player error:', e);
-      },
-      onPlayerDeviceSelected: () => {
-        dispatch(authActions.setPlayerLoaded({ playerLoaded: true }));
-      },
-    }),
-    [dispatch, token]
-  );
-
-  if (!user) return <Spinner loading={requesting}>{children}</Spinner>;
-
-  return <WebPlayback {...webPlaybackSdkProps}>{children}</WebPlayback>;
 });
 
 const RoutesComponent = memo(() => {
   const location = useLocation();
   const container = useRef<HTMLDivElement>(null);
-  const user = useAppSelector((state) => !!state.auth.user);
 
   useEffect(() => {
     if (container.current) {
@@ -124,83 +62,44 @@ const RoutesComponent = memo(() => {
   }, [location, container]);
 
   const routes = useMemo(
-    () =>
-      [
-        { path: '', element: <Home container={container} />, public: true },
-        { path: '/collection/tracks', element: <LikedSongsPage container={container} /> },
-        {
-          public: true,
-          path: '/playlist/:playlistId',
-          element: <PlaylistView container={container} />,
-        },
-        { path: '/album/:albumId', element: <AlbumView container={container} /> },
-        {
-          path: '/artist/:artistId/discography',
-          element: <ArtistDiscographyPage container={container} />,
-        },
-        { public: true, path: '/artist/:artistId', element: <ArtistPage container={container} /> },
-        { path: '/users/:userId/artists', element: <ProfileArtists container={container} /> },
-        { path: '/users/:userId/playlists', element: <ProfilePlaylists container={container} /> },
-        { path: '/users/:userId/tracks', element: <ProfileTracks container={container} /> },
-        { path: '/users/:userId', element: <Profile container={container} /> },
-        { public: true, path: '/genre/:genreId', element: <GenrePage /> },
-        { public: true, path: '/search', element: <BrowsePage /> },
-        { path: '/recent-searches', element: <RecentlySearched /> },
-        {
-          public: true,
-          path: '/search/:search',
-          element: <SearchContainer container={container} />,
-          children: [
-            {
-              path: 'artists',
-              element: <SearchPageArtists container={container} />,
-            },
-            {
-              path: 'albums',
-              element: <SearchAlbums container={container} />,
-            },
-            {
-              path: 'playlists',
-              element: <SearchPlaylist container={container} />,
-            },
-            {
-              path: 'tracks',
-              element: <SearchTracks container={container} />,
-            },
-            {
-              path: '',
-              element: <SearchPage container={container} />,
-            },
-          ],
-        },
-        { path: '*', element: <Page404 /> },
-      ].filter((r) => (user ? true : r.public)),
-    [container, user]
+    () => [
+      { path: '', element: <Home container={container} /> },
+      { path: '/collection/tracks', element: <LikedSongsPage container={container} /> },
+      { path: '/playlist/:playlistId', element: <PlaylistView container={container} /> },
+      { path: '/album/:albumId', element: <AlbumView container={container} /> },
+      { path: '/artist/:artistId/discography', element: <ArtistDiscographyPage container={container} /> },
+      { path: '/artist/:artistId', element: <ArtistPage container={container} /> },
+      { path: '/users/:userId/artists', element: <ProfileArtists container={container} /> },
+      { path: '/users/:userId/playlists', element: <ProfilePlaylists container={container} /> },
+      { path: '/users/:userId/tracks', element: <ProfileTracks container={container} /> },
+      { path: '/users/:userId', element: <Profile container={container} /> },
+      { path: '/genre/:genreId', element: <GenrePage /> },
+      { path: '/search', element: <BrowsePage /> },
+      { path: '/recent-searches', element: <RecentlySearched /> },
+      {
+        path: '/search/:search',
+        element: <SearchContainer container={container} />,
+        children: [
+          { path: 'artists', element: <SearchPageArtists container={container} /> },
+          { path: 'albums', element: <SearchAlbums container={container} /> },
+          { path: 'playlists', element: <SearchPlaylist container={container} /> },
+          { path: 'tracks', element: <SearchTracks container={container} /> },
+          { path: '', element: <SearchPage container={container} /> },
+        ],
+      },
+      { path: '*', element: <Page404 /> },
+    ],
+    [container]
   );
 
   return (
-    <div
-      className='Main-section'
-      ref={container}
-      style={{
-        height: user ? undefined : `calc(100vh - 50px)`,
-      }}
-    >
-      <div
-        style={{
-          minHeight: user ? 'calc(100vh - 230px)' : 'calc(100vh - 100px)',
-          width: '100%',
-        }}
-      >
+    <div className='Main-section' ref={container}>
+      <div style={{ minHeight: 'calc(100vh - 230px)', width: '100%' }}>
         <Routes>
           {routes.map((route) => (
-            <Route
-              key={route.path}
-              path={route.path}
-              element={<Suspense>{route.element}</Suspense>}
-            >
-              {route?.children
-                ? route.children.map((child) => (
+            <Route key={route.path} path={route.path} element={<Suspense>{route.element}</Suspense>}>
+              {(route as any).children
+                ? (route as any).children.map((child: any) => (
                     <Route
                       key={child.path}
                       path={child.path}
@@ -217,48 +116,38 @@ const RoutesComponent = memo(() => {
 });
 
 const RootComponent = () => {
-  const user = useAppSelector((state) => !!state.auth.user);
   const language = useAppSelector((state) => state.language.language);
-  const playing = useAppSelector((state) => !state.spotify.state?.paused);
 
   useEffect(() => {
     document.documentElement.setAttribute('lang', language);
     i18next.changeLanguage(language);
   }, [language]);
 
-  const handleSpaceBar = useCallback(
-    (e: KeyboardEvent) => {
-      // @ts-ignore
-      if (e.target?.tagName?.toUpperCase() === 'INPUT') return;
-      if (playing === undefined) return;
-      e.stopPropagation();
-      if (e.key === ' ' || e.code === 'Space' || e.keyCode === 32) {
-        e.preventDefault();
-        const request = !playing ? playerService.startPlayback() : playerService.pausePlayback();
-        request.then().catch(() => {});
-      }
-    },
-    [playing]
-  );
-
+  // Space bar plays and pauses the song, unless the user is typing in a field.
   useEffect(() => {
-    if (!user) return;
+    const handleSpaceBar = (e: KeyboardEvent) => {
+      if ((e.target as HTMLElement | null)?.tagName?.toUpperCase() === 'INPUT') return;
+      if (e.key === ' ' || e.code === 'Space') {
+        e.preventDefault();
+        void player.toggle();
+      }
+    };
     document.addEventListener('keydown', handleSpaceBar);
     return () => {
       document.removeEventListener('keydown', handleSpaceBar);
     };
-  }, [user, handleSpaceBar]);
+  }, []);
 
+  // Keeps the browser's right-click menu off, so the app's own track menus can open.
   useEffect(() => {
-    if (!user) return;
-    const handleContextMenu = (e: any) => {
+    const handleContextMenu = (e: Event) => {
       e.preventDefault();
     };
     document.addEventListener('contextmenu', handleContextMenu);
     return () => {
-      document.removeEventListener('keydown', handleContextMenu);
+      document.removeEventListener('contextmenu', handleContextMenu);
     };
-  }, [user]);
+  }, []);
 
   return (
     <Router>
@@ -274,9 +163,7 @@ function App() {
     <ConfigProvider theme={{ token: { fontFamily: 'SpotifyMixUI' } }}>
       <Provider store={store}>
         <PersistGate loading={null} persistor={persistor}>
-          <SpotifyContainer>
-            <RootComponent />
-          </SpotifyContainer>
+          <RootComponent />
         </PersistGate>
       </Provider>
     </ConfigProvider>
