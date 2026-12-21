@@ -1,19 +1,16 @@
-import type { RootState } from '../store';
-
+// Spotify is no longer used. This stub keeps the same exports, so the screens that still import them compile.
+// Playback now comes from src/synx/player.ts. The screens are switched over one at a time.
 import { createAsyncThunk, createSelector, createSlice, PayloadAction } from '@reduxjs/toolkit';
 
-// Services
-import { userService } from '../../services/users';
-import { playerService } from '../../services/player';
-import { Device } from '../../interfaces/devices';
+type Device = { id?: string; name?: string; type?: string; is_active?: boolean };
 
 const initialState: {
   liked: boolean;
   deviceId: string | null;
   activeDevice: string | null;
-  activeDeviceType: Device['type'];
-  state: Spotify.PlaybackState | null;
-  player: Spotify.Player | null;
+  activeDeviceType: string;
+  state: any;
+  player: any;
   devices: Device[];
 } = {
   state: null,
@@ -25,36 +22,17 @@ const initialState: {
   activeDeviceType: 'Computer',
 };
 
-export const setState = createAsyncThunk<
-  Spotify.PlaybackState | null,
-  { state: Spotify.PlaybackState | null }
->('spotify/setState', async ({ state: spotifyState }, { getState, dispatch }) => {
-  if (!spotifyState) return null;
-  const state = getState() as RootState;
-  const currentSong = spotifyState?.track_window.current_track;
-
-  if (currentSong?.id !== state.spotify.state?.track_window.current_track.id) {
-    const playing = !spotifyState.paused;
-    const song = spotifyState.track_window.current_track;
-    document.title =
-      song && playing ? `${song.name} • ${song.artists[0].name}` : 'Spotify Web Player';
-    if (currentSong) dispatch(fetchLikedSong(currentSong.id!));
-  }
-  return spotifyState;
-});
+export const setState = createAsyncThunk<any, { state: any }>(
+  'spotify/setState',
+  async ({ state }) => state ?? null
+);
 
 export const fetchLikedSong = createAsyncThunk<boolean, string>(
   'spotify/fetchLikedSong',
-  async (id) => {
-    const liked = await userService.checkSavedTracks([id!]);
-    return liked.data[0];
-  }
+  async () => false
 );
 
-export const fetchDevices = createAsyncThunk<Device[]>('spotify/fetchDevices', async () => {
-  const response = await playerService.getAvailableDevices();
-  return response.devices;
-});
+export const fetchDevices = createAsyncThunk<Device[]>('spotify/fetchDevices', async () => []);
 
 const spotifySlice = createSlice({
   name: 'spotify',
@@ -66,13 +44,10 @@ const spotifySlice = createSlice({
     setDeviceId(state, action: PayloadAction<{ deviceId: string | null }>) {
       state.deviceId = action.payload.deviceId;
     },
-    setPlayer(state, action: PayloadAction<{ player: Spotify.Player | null }>) {
+    setPlayer(state, action: PayloadAction<{ player: any }>) {
       state.player = action.payload.player;
     },
-    setActiveDevice(
-      state,
-      action: PayloadAction<{ activeDevice: string | null; type?: Device['type'] }>
-    ) {
+    setActiveDevice(state, action: PayloadAction<{ activeDevice: string | null; type?: string }>) {
       state.activeDevice = action.payload.activeDevice;
       state.activeDeviceType = action.payload.type || 'Computer';
     },
@@ -91,24 +66,18 @@ const spotifySlice = createSlice({
 });
 
 export const getCurrentDevice = createSelector(
-  [(state: RootState) => state.spotify.devices],
-  (devices) => {
-    return devices.find((device) => device.is_active);
-  }
+  [(state: any) => state.spotify.devices as Device[]],
+  (devices) => devices.find((device) => device.is_active)
 );
 
 export const isActiveOnOtherDevice = createSelector(
-  [(state: RootState) => state.spotify.deviceId, (state: RootState) => state.spotify.activeDevice],
-  (deviceId, activeDeviceId) => {
-    return deviceId && activeDeviceId && deviceId !== activeDeviceId;
-  }
+  [(state: any) => state.spotify.deviceId, (state: any) => state.spotify.activeDevice],
+  (deviceId, activeDeviceId) => !!deviceId && !!activeDeviceId && deviceId !== activeDeviceId
 );
 
 export const getOtherDevices = createSelector(
-  [(state: RootState) => state.spotify.devices],
-  (devices) => {
-    return devices.filter((device) => !device.is_active);
-  }
+  [(state: any) => state.spotify.devices as Device[]],
+  (devices) => devices.filter((device) => !device.is_active)
 );
 
 export const spotifyActions = { ...spotifySlice.actions, setState, fetchDevices };
