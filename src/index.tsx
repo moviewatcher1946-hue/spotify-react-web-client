@@ -13,6 +13,14 @@ import es from 'javascript-time-ago/locale/es-AR';
 TimeAgo.addDefaultLocale(en);
 TimeAgo.addLocale(es);
 
+// Offline support: the service worker keeps the app shell, the song list, and saved songs.
+// It is registered after the page loads so it never slows the first screen.
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js').catch((err) => console.warn('Offline support is off:', err));
+  });
+}
+
 const root = ReactDOM.createRoot(document.getElementById('root') as HTMLElement);
 // NOTE: StrictMode is intentionally disabled. In dev it double-invokes every effect, which
 // fires every Spotify API request twice and was a major contributor to hitting Spotify's
