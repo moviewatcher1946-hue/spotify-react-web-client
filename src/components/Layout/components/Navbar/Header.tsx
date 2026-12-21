@@ -16,6 +16,7 @@ import { useAppDispatch, useAppSelector } from '../../../../store/store';
 // Constants
 import { ARTISTS_DEFAULT_IMAGE } from '../../../../constants/spotify';
 import useIsMobile from '../../../../utils/isMobile';
+import { getKey } from '../../../../synx/client';
 
 const LoginButton = () => {
   const { t } = useTranslation(['home']);
@@ -60,16 +61,6 @@ const Header = ({ opacity }: { opacity: number; title?: string }) => {
     >
       <div className='flex flex-row items-center'>
         <Space>
-          {!isMobile ? (
-            <a
-              target='_blank'
-              rel='noreferrer'
-              className='contact-me'
-              href='https://github.com/francoborrelli/spotify-react-web-client'
-            >
-              <span>{t('Source code')}</span>
-            </a>
-          ) : null}
 
           {/*
           <div className='news'>
@@ -91,7 +82,13 @@ const Header = ({ opacity }: { opacity: number; title?: string }) => {
               </Link>
             </div>
           ) : (
-            <LoginButton />
+            getKey() ? (
+              <span className='text-white text-sm font-bold' style={{ padding: '0 12px' }}>
+                Logged in
+              </span>
+            ) : (
+              <LoginButton />
+            )
           )}
         </Space>
       </div>
