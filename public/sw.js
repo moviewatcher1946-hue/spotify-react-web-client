@@ -1,8 +1,10 @@
 // Spotimix service worker: works offline. It keeps the app shell, the song list and playlists from the last
 // online visit, and songs you chose to save. Saved songs play without a connection.
+// The player is served from /player on the Synx site, so the worker talks to the same site it runs on.
 const SHELL="spotimix-shell-v1";
 const MEDIA="spotimix-media-v1";
-const SYNX="https://synx.ddns.net"; // the Synx server that holds the music
+const SYNX=self.location.origin;               // the Synx server that holds the music (same site)
+const BASE=new URL(self.registration.scope).pathname; // "/player/"
 
 self.addEventListener("install",()=>self.skipWaiting());
 self.addEventListener("activate",e=>e.waitUntil((async()=>{
@@ -15,9 +17,9 @@ self.addEventListener("fetch",e=>{
  if(req.method!=="GET")return;
  const url=new URL(req.url);
 
- // Songs and covers from Synx: use a saved copy when there is one.
+ // Songs and covers: use a saved copy when there is one.
  if(url.origin===SYNX&&url.pathname.startsWith("/api/music/play/")){e.respondWith(media(req));return}
- // Song list, cover links and playlists from Synx: fresh when online, last copy when offline.
+ // Song list, cover links and playlists: fresh when online, last copy when offline.
  if(url.origin===SYNX&&url.pathname.startsWith("/api/music/")){e.respondWith(networkFirst(req));return}
  if(url.origin!==self.location.origin)return;
 
@@ -80,10 +82,10 @@ async function navigate(req){
  const cache=await caches.open(SHELL);
  try{
   const res=await fetch(req);
-  if(res.ok)cache.put("/index.html",res.clone());
+  if(res.ok)cache.put(BASE+"index.html",res.clone());
   return res;
  }catch{
-  return (await cache.match("/index.html"))||new Response("Offline. Open Spotimix once while online to save the app.",{status:503});
+  return (await cache.match(BASE+"index.html"))||new Response("Offline. Open Spotimix once while online to save the app.",{status:503});
  }
 }
 

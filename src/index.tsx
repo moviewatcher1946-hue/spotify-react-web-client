@@ -15,9 +15,12 @@ TimeAgo.addLocale(es);
 
 // Offline support: the service worker keeps the app shell, the song list, and saved songs.
 // It is registered after the page loads so it never slows the first screen.
+// BASE_URL is /player/ when served from Synx, so the worker's scope covers the whole player.
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/sw.js').catch((err) => console.warn('Offline support is off:', err));
+    navigator.serviceWorker
+      .register(`${import.meta.env.BASE_URL}sw.js`)
+      .catch((err) => console.warn('Offline support is off:', err));
   });
 }
 

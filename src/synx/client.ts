@@ -1,7 +1,8 @@
-// Talks to Synx, the server that holds the music. The player keeps its music key in this browser.
-// Synx checks the key on every request. Nothing from Spotify is used here.
+// Talks to Synx, the server that holds the music. The player is served from the same Synx site,
+// so requests go to the same origin and carry the Synx sign-in cookie. A pasted music key is a fallback
+// for a player running somewhere else.
 
-export const SYNX = 'https://synx.ddns.net';
+export const SYNX = ''; // same site
 const KEY_STORAGE = 'synx_music_key';
 
 export type Song = { id: string; name: string; size: number; mime: string; modified?: string };
@@ -15,17 +16,20 @@ export const clearKey = () => localStorage.removeItem(KEY_STORAGE);
 
 async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
   const key = getKey();
-  if (!key) throw new Error('Add your Synx music key in Settings.');
+  const headers: Record<string, string> = {
+    ...((init.headers as Record<string, string>) || {}),
+    'Content-Type': 'application/json',
+  };
+  if (key) headers.Authorization = `Bearer ${key}`;
+
   const res = await fetch(`${SYNX}/api${path}`, {
     ...init,
-    headers: {
-      ...(init.headers || {}),
-      Authorization: `Bearer ${key}`,
-      'Content-Type': 'application/json',
-    },
+    headers,
+    credentials: 'same-origin',
   });
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
+    if (res.status === 401) throw new Error('Sign in to Synx to use your music.');
     throw new Error(body.error || `Synx returned ${res.status}`);
   }
   return res.json() as Promise<T>;
