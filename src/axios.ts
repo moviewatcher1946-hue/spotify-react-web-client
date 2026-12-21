@@ -2,6 +2,7 @@ import Axios from 'axios';
 import { getRefreshToken } from './utils/spotify/login';
 import { getFromLocalStorageWithExpiry } from './utils/localstorage';
 import { cacheGet, cacheSet } from './utils/cache';
+import { synxAdapter } from './synx/spotifyShim';
 
 const path = 'https://api.spotify.com/v1' as const;
 
@@ -10,6 +11,8 @@ const access_token = getFromLocalStorageWithExpiry('access_token') as string;
 const axios = Axios.create({
   baseURL: path,
   headers: {},
+  // Answers these Spotify-style calls from Synx, so the existing screens keep working.
+  adapter: synxAdapter as any,
 });
 
 if (access_token) {
@@ -49,7 +52,8 @@ const releaseSlot = () => {
 // navigating back to a page, or hard-refreshing, no longer re-hits the network. Only static
 // catalog GETs are cached — user state (/me/*), search, and all mutations always hit the API.
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000; // catalog is static; 24h is safe
-const CACHEABLE_PATH = /^\/(artists|albums|tracks)(\/|$)/;
+// Library data now comes from Synx and changes, so nothing is cached.
+const CACHEABLE_PATH = /(?!)/;
 
 const isCacheableGet = (config: any) =>
   (config.method || 'get').toLowerCase() === 'get' && CACHEABLE_PATH.test(config.url || '');

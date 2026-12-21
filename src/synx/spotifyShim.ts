@@ -1,0 +1,348 @@
+// The screens still ask for Spotify-shaped data (/me, /playlists, /albums, /artists, /search, /me/player...).
+// This answers those requests from Synx: songs, library albums, playlists, and the Synx player.
+// Likes are kept in this browser, because Synx has no likes.
+import * as synx from './client';
+import * as player from './player';
+import { ARTISTS_DEFAULT_IMAGE, PLAYLIST_DEFAULT_IMAGE } from '../constants/spotify';
+
+type Cache = { songs: synx.Song[]; library: synx.Library; playlists: synx.Playlist[] };
+type Out = { status: number; data: any };
+
+const empty = (): Cache => ({ songs: [], library: { albums: [], artists: [] }, playlists: [] });
+
+let cache: Cache | null = null;
+let pending: Promise<Cache> | null = null;
+
+const load = (): Promise<Cache> => {
+  if (cache) return Promise.resolve(cache);
+  if (!pending) {
+    pending = Promise.all([synx.listSongs(), synx.getLibrary(), synx.getPlaylists()])
+      .then(([songs, library, playlists]) => {
+        const next: Cache = { songs, library, playlists };
+        cache = next;
+        return next;
+      })
+      .finally(() => {
+        pending = null;
+      });
+  }
+  return pending;
+};
+
+export const resetSynxCache = () => {
+  cache = null;
+};
+
+const persist = async () => {
+  if (cache) await synx.savePlaylists(cache.playlists);
+};
+
+const LIKED_KEY = 'synx_liked';
+const readLiked = (): Set<string> =>
+  new Set<string>(JSON.parse(localStorage.getItem(LIKED_KEY) || '[]') as string[]);
+const writeLiked = (s: Set<string>) => localStorage.setItem(LIKED_KEY, JSON.stringify(Array.from(s)));
+
+const idOf = (uri: string): string => String(uri).split(':').pop() || '';
+
+const uriList = (b: any): string[] => {
+  if (Array.isArray(b.uris)) return b.uris;
+  if (Array.isArray(b.tracks)) return b.tracks.map((t: any) => t.uri);
+  return [];
+};
+
+const indexOf = (c: Cache) => {
+  const byId = new Map<string, synx.Song>();
+  for (const s of c.songs) byId.set(s.id, s);
+  const albumOf = new Map<string, synx.Album>();
+  for (const a of c.library.albums) {
+    for (const s of a.songs) {
+      albumOf.set(s.id, a);
+      if (!byId.has(s.id)) byId.set(s.id, s);
+    }
+  }
+  return { byId, albumOf };
+};
+
+const artistObj = (name: string | null) => {
+  const label = name || 'Unknown artist';
+  const id = encodeURIComponent(label);
+  return {
+    id,
+    name: label,
+    type: 'artist',
+    uri: `spotify:artist:${id}`,
+    href: '',
+    external_urls: {},
+    images: [{ url: ARTISTS_DEFAULT_IMAGE, width: 300, height: 300 }],
+    genres: [],
+    popularity: 0,
+    followers: { total: 0 },
+  };
+};
+
+const albumObj = (a: synx.Album) => ({
+  id: a.id,
+  name: a.name,
+  type: 'album',
+  album_type: 'album',
+  album_group: 'album',
+  total_tracks: a.songs.length,
+  uri: `spotify:album:${a.id}`,
+  href: '',
+  external_urls: {},
+  images: [{ url: PLAYLIST_DEFAULT_IMAGE, width: 300, height: 300 }],
+  artists: [artistObj(a.artist)],
+  release_date: '',
+  release_date_precision: 'day',
+  available_markets: [],
+});
+
+const trackObj = (s: synx.Song, albumOf: Map<string, synx.Album>) => {
+  const album = albumOf.get(s.id);
+  return {
+    id: s.id,
+    name: s.name,
+    type: 'track',
+    uri: `spotify:track:${s.id}`,
+    href: '',
+    external_urls: {},
+    duration_ms: 0,
+    explicit: false,
+    disc_number: 1,
+    track_number: 0,
+    is_local: false,
+    is_playable: true,
+    popularity: 0,
+    preview_url: null,
+    available_markets: [],
+    artists: [artistObj(album ? album.artist : null)],
+    album: albumObj(album ?? { id: 'unknown', name: 'Unknown album', artist: null, songs: [] }),
+  };
+};
+
+const playlistObj = (p: synx.Playlist) => ({
+  id: p.id,
+  name: p.name,
+  type: 'playlist',
+  description: '',
+  public: false,
+  collaborative: false,
+  snapshot_id: '',
+  uri: `spotify:playlist:${p.id}`,
+  href: '',
+  external_urls: {},
+  owner: { id: 'synx', display_name: 'Synx', type: 'user' },
+  images: [{ url: PLAYLIST_DEFAULT_IMAGE, width: 300, height: 300 }],
+  tracks: { total: p.songs.length, items: [], href: '' },
+});
+
+const userObj = {
+  id: 'synx',
+  display_name: 'Synx',
+  type: 'user',
+  uri: 'spotify:user:synx',
+  href: '',
+  external_urls: {},
+  images: [{ url: ARTISTS_DEFAULT_IMAGE, width: 300, height: 300 }],
+  followers: { total: 0 },
+  product: 'premium',
+  country: '',
+  email: '',
+};
+
+const page = (items: any[], params: any = {}) => {
+  const limit = Number(params.limit ?? 50);
+  const offset = Number(params.offset ?? 0);
+  return {
+    items: items.slice(offset, offset + limit),
+    total: items.length,
+    limit,
+    offset,
+    next: null,
+    previous: null,
+    href: '',
+  };
+};
+
+const ok = (data: any = null, status = 200): Out => ({ status, data });
+const notFound = (message: string): Out => ({ status: 404, data: { error: { status: 404, message } } });
+
+export async function handle(config: any): Promise<Out> {
+  const method = String(config.method || 'get').toLowerCase();
+  const path = String(config.url || '').split('?')[0];
+  const params: any = config.params || {};
+  const body: any =
+    typeof config.data === 'string' ? (config.data ? JSON.parse(config.data) : {}) : config.data || {};
+
+  const c: Cache = await load().catch(() => empty());
+  const { byId, albumOf } = indexOf(c);
+  const likedIds = readLiked();
+
+  const tracksOf = (ids: string[]) =>
+    ids
+      .map((id) => byId.get(id))
+      .filter((s): s is synx.Song => !!s)
+      .map((s) => trackObj(s, albumOf));
+
+  const playlistItems = (ids: string[]) => tracksOf(ids).map((t) => ({ added_at: '', track: t }));
+
+  // Starts playback from Spotify-style play requests: uris, or a context (album, playlist, artist).
+  const playFrom = async (b: any): Promise<Out> => {
+    let ids: string[] = [];
+    if (Array.isArray(b.uris)) {
+      ids = b.uris.map((u: string) => idOf(u));
+    } else if (typeof b.context_uri === 'string') {
+      const [, kind, id] = b.context_uri.split(':');
+      if (kind === 'album') ids = (c.library.albums.find((x) => x.id === id)?.songs || []).map((s) => s.id);
+      else if (kind === 'playlist') ids = c.playlists.find((x) => x.id === id)?.songs || [];
+      else if (kind === 'artist') {
+        const name = decodeURIComponent(id || '');
+        ids = c.library.albums
+          .filter((x) => (x.artist || 'Unknown artist') === name)
+          .flatMap((x) => x.songs.map((s) => s.id));
+      }
+    }
+    const queue = ids.map((id) => byId.get(id)).filter((s): s is synx.Song => !!s);
+    if (!queue.length) return ok(null, 204);
+
+    let startId = ids[0];
+    if (b.offset && typeof b.offset.position === 'number') startId = ids[b.offset.position];
+    else if (b.offset && typeof b.offset.uri === 'string') startId = idOf(b.offset.uri);
+    const index = Math.max(0, queue.findIndex((s) => s.id === startId));
+    await player.playSong(queue, index);
+    return ok(null, 204);
+  };
+
+  const seg = path.split('/').filter(Boolean);
+  const [root, a, b] = seg;
+
+  // The signed-in user
+  if (path === '/me') return ok(userObj);
+
+  // Likes (kept in this browser)
+  if (path === '/me/library/contains') {
+    const uris = String(params.uris || '').split(',').filter(Boolean);
+    return ok(uris.map((u) => likedIds.has(idOf(u))));
+  }
+  if (path === '/me/library') {
+    const uris: string[] = body.uris || [];
+    if (method === 'put') uris.forEach((u) => likedIds.add(idOf(u)));
+    if (method === 'delete') uris.forEach((u) => likedIds.delete(idOf(u)));
+    writeLiked(likedIds);
+    return ok(null, 200);
+  }
+  if (path === '/me/tracks') return ok(page(playlistItems(Array.from(likedIds)), params));
+
+  // Library and playlists
+  if (path === '/me/albums') return ok(page(c.library.albums.map((al) => ({ added_at: '', album: albumObj(al) })), params));
+  if (path === '/me/playlists') {
+    if (method === 'post') {
+      const p: synx.Playlist = { id: `pl_${Date.now()}`, name: body.name || 'New playlist', songs: [] };
+      c.playlists.push(p);
+      await persist();
+      return ok(playlistObj(p), 201);
+    }
+    return ok(page(c.playlists.map(playlistObj), params));
+  }
+
+  if (root === 'playlists' && a) {
+    const p = c.playlists.find((x) => x.id === a);
+    if (!p) return notFound('Playlist not found');
+    if (b === 'items') {
+      if (method === 'post') {
+        for (const u of uriList(body)) {
+          const id = idOf(u);
+          if (!p.songs.includes(id)) p.songs.push(id);
+        }
+        await persist();
+        return ok({ snapshot_id: '' }, 201);
+      }
+      if (method === 'delete') {
+        const rm = new Set(uriList(body).map((u) => idOf(u)));
+        p.songs = p.songs.filter((id) => !rm.has(id));
+        await persist();
+        return ok({ snapshot_id: '' });
+      }
+      return ok(page(playlistItems(p.songs), params));
+    }
+    if (b === 'images') return ok(null, 202);
+    if (method === 'put') {
+      if (typeof body.name === 'string') p.name = body.name;
+      await persist();
+      return ok(null, 200);
+    }
+    return ok({ ...playlistObj(p), tracks: page(playlistItems(p.songs), params) });
+  }
+
+  // Albums and artists
+  if (root === 'albums' && a) {
+    const al = c.library.albums.find((x) => x.id === a);
+    if (!al) return notFound('Album not found');
+    const ids = al.songs.map((s) => s.id);
+    if (b === 'tracks') return ok(page(tracksOf(ids), params));
+    return ok({ ...albumObj(al), tracks: page(tracksOf(ids), params) });
+  }
+  if (root === 'artists' && a) {
+    const name = decodeURIComponent(a);
+    const albums = c.library.albums.filter((x) => (x.artist || 'Unknown artist') === name);
+    if (b === 'albums') return ok(page(albums.map(albumObj), params));
+    if (b === 'top-tracks') return ok({ tracks: tracksOf(albums.flatMap((x) => x.songs.map((s) => s.id))) });
+    return ok({ ...artistObj(name), albums: page(albums.map(albumObj), params) });
+  }
+
+  // Top items, following, history
+  if (path === '/me/top/tracks') return ok(page(tracksOf(c.songs.map((s) => s.id)), params));
+  if (path === '/me/top/artists') {
+    const names = Array.from(new Set(c.library.albums.map((al) => al.artist || 'Unknown artist')));
+    return ok(page(names.map(artistObj), params));
+  }
+  if (path === '/me/following') return ok({ artists: page([], params) });
+  if (path === '/me/player/recently-played') return ok(page([], params));
+
+  // Search
+  if (path === '/search') {
+    const q = String(params.q || '').toLowerCase();
+    const has = (s: string) => s.toLowerCase().includes(q);
+    const names = Array.from(new Set(c.library.albums.map((al) => al.artist || 'Unknown artist')));
+    return ok({
+      tracks: page(c.songs.filter((s) => has(s.name)).map((s) => trackObj(s, albumOf)), params),
+      albums: page(c.library.albums.filter((al) => has(al.name) || has(al.artist || '')).map(albumObj), params),
+      artists: page(names.filter((n) => has(n)).map((n) => artistObj(n)), params),
+      playlists: page(c.playlists.filter((p) => has(p.name)).map(playlistObj), params),
+      episodes: page([], params),
+      shows: page([], params),
+    });
+  }
+
+  // Player: devices, queue, play, and the transport controls
+  if (path === '/me/player' && method === 'get') return { status: 204, data: '' };
+  if (path === '/me/player/devices') return ok({ devices: [] });
+  if (path === '/me/player/queue') return ok({ currently_playing: null, queue: [] });
+  if (path === '/me/player/play') return playFrom(body);
+  if (path.startsWith('/me/player/')) {
+    const action = path.slice('/me/player/'.length);
+    const playing = player.getState().playing;
+    if (action === 'next') await player.next();
+    else if (action === 'previous') await player.prev();
+    else if (action === 'pause' && playing) await player.toggle();
+    else if (action === 'play' && !playing) await player.toggle();
+    else if (action === 'seek') player.seek(Number(params.position_ms || 0) / 1000);
+    else if (action === 'volume') player.setVolume(Number(params.volume_percent || 0) / 100);
+    return ok(null, 204);
+  }
+
+  // Anything else: an empty answer, so the screen just shows nothing
+  if (method === 'get') return ok(page([], params));
+  return ok(null, 200);
+}
+
+export const synxAdapter = async (config: any) => {
+  const res = await handle(config);
+  if (res.status >= 400) {
+    const err: any = new Error(res.data?.error?.message || 'Not found');
+    err.response = { status: res.status, data: res.data, headers: {}, config };
+    err.config = config;
+    throw err;
+  }
+  return { data: res.data, status: res.status, statusText: 'OK', headers: {}, config, request: {} };
+};
