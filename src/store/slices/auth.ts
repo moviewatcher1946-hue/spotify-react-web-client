@@ -2,7 +2,6 @@ import { createAsyncThunk, createSlice, PayloadAction } from '@reduxjs/toolkit';
 
 // Utils
 import axios from '../../axios';
-import login from '../../utils/spotify/login';
 
 // Services
 import { authService } from '../../services/auth';
@@ -18,27 +17,12 @@ const initialState: { token?: string; playerLoaded: boolean; user?: User; reques
   token: getFromLocalStorageWithExpiry('access_token') || undefined,
 };
 
+// "Log in" now means adding your Synx music key. The player bar owns the key dialog.
 export const loginToSpotify = createAsyncThunk<{ token?: string; loaded: boolean }>(
   'auth/loginToSpotify',
-  async (_, thunkAPI) => {
-    const userToken: string | undefined = getFromLocalStorageWithExpiry('access_token') as string;
-
-    if (userToken) {
-      axios.defaults.headers.common['Authorization'] = 'Bearer ' + userToken;
-      thunkAPI.dispatch(fetchUser());
-      return { token: userToken, loaded: false };
-    }
-
-    let [requestedToken, requestUser] = await login.getToken();
-    if (requestUser) thunkAPI.dispatch(fetchUser());
-
-    if (!requestedToken) {
-      login.logInWithSpotify();
-    } else {
-      axios.defaults.headers.common['Authorization'] = 'Bearer ' + requestedToken;
-    }
-
-    return { token: requestedToken, loaded: true };
+  async () => {
+    window.dispatchEvent(new Event('synx-open-key'));
+    return { token: undefined, loaded: true };
   }
 );
 

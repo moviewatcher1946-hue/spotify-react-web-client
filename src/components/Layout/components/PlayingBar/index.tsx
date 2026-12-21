@@ -1,4 +1,4 @@
-import { useState, useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 
 // Components
 import { Slider } from '../../../Slider';
@@ -20,6 +20,13 @@ const NowPlayingBar = () => {
   const [keyOpen, setKeyOpen] = useState(false);
   const [dragging, setDragging] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  // Any "Log in" button in the app opens this key dialog.
+  useEffect(() => {
+    const open = () => setKeyOpen(true);
+    window.addEventListener('synx-open-key', open);
+    return () => window.removeEventListener('synx-open-key', open);
+  }, []);
 
   // Runs a player action and shows any error in the bar.
   const run = (action: () => Promise<void>) => {
