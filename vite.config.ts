@@ -1,10 +1,11 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
-// The player is served from /player on the Synx site, so every asset path starts with /player/.
+// Local dev and the Synx site serve the player from /player/.
+// The Docker build for Render sets BASE_PATH=/ because Render serves the app from the site root.
 export default defineConfig({
   plugins: [react()],
-  base: '/player/',
+  base: process.env.BASE_PATH || '/player/',
   server: {
     host: '127.0.0.1',
     port: 3000,
