@@ -2,7 +2,7 @@
 // so requests go to the same origin and carry the Synx sign-in cookie. A pasted music key is a fallback
 // for a player running somewhere else.
 
-export const SYNX = ''; // same site
+export const SYNX = ((import.meta.env.VITE_SYNX_URL as string) || '').replace(/\/$/, ''); // empty = same site
 const KEY_STORAGE = 'synx_music_key';
 
 export type Song = { id: string; name: string; size: number; mime: string; modified?: string };
