@@ -149,8 +149,11 @@ const RootComponent = () => {
     };
   }, []);
 
+  // The player is served at /player on the Synx site, so its routes start there.
+  const basename = import.meta.env.BASE_URL.replace(/\/$/, '');
+
   return (
-    <Router>
+    <Router basename={basename}>
       <AppLayout>
         <RoutesComponent />
       </AppLayout>
