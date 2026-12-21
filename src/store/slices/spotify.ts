@@ -2,7 +2,7 @@
 // Playback now comes from src/synx/player.ts. The screens are switched over one at a time.
 import { createAsyncThunk, createSelector, createSlice, PayloadAction } from '@reduxjs/toolkit';
 
-type Device = { id?: string; name?: string; type?: string; is_active?: boolean };
+import type { Device } from '../../interfaces/devices';
 
 const initialState: {
   liked: boolean;

@@ -3,8 +3,6 @@ import { useAppSelector } from '../../store/store';
 import { ArtistActionsWrapper } from '../Actions/ArtistActions';
 import { Link } from 'react-router-dom';
 
-type ArtistLike = { name: string; uri: string };
-
 const AlbumSongDetails = memo(() => {
   const currentSong = useAppSelector(
     (state) => state.spotify.state?.track_window.current_track,
@@ -22,9 +20,9 @@ const AlbumSongDetails = memo(() => {
         </p>
         <p
           className='text-gray-200 song-artist'
-          title={currentSong?.artists.map((a: ArtistLike) => a.name).join(', ')}
+          title={currentSong?.artists.map((a: any) => a.name).join(', ')}
         >
-          {currentSong?.artists.slice(0, 3).map((a: ArtistLike, i: number) => (
+          {currentSong?.artists.slice(0, 3).map((a: any, i: number) => (
             <span key={a.uri}>
               <ArtistActionsWrapper artist={a} trigger={['contextMenu']}>
                 <Link target='_blank' to={`/artist/${a.uri.split(':').reverse()[0]}`}>

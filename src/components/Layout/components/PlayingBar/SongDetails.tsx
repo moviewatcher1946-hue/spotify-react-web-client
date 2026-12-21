@@ -93,10 +93,10 @@ const SongDetails: FC<{ isMobile?: boolean }> = memo((props) => {
           className='text-gray-200 song-artist'
           title={current_track?.artists
             .slice(0, 3)
-            .map((a) => a.name)
+            .map((a: any) => a.name)
             .join(', ')}
         >
-          {current_track?.artists.slice(0, 3).map((a, i) => (
+          {current_track?.artists.slice(0, 3).map((a: any, i: number) => (
             <span key={a.uri}>
               <ArtistActionsWrapper artist={a} trigger={['contextMenu']}>
                 <Link to={`/artist/${a.uri.split(':').reverse()[0]}`}>{a.name}</Link>
