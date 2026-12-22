@@ -33,6 +33,12 @@ export const resetSynxCache = () => {
   cache = null;
 };
 
+// Album (and so artist) for a song, from the loaded library. Null until the library has loaded.
+export const songMeta = (id: string): synx.Album | null => {
+  if (!cache) return null;
+  return indexOf(cache).albumOf.get(id) ?? null;
+};
+
 const persist = async () => {
   if (cache) await synx.savePlaylists(cache.playlists);
 };
@@ -193,6 +199,11 @@ export async function handle(config: any): Promise<Out> {
 
   // Starts playback from Spotify-style play requests: uris, or a context (album, playlist, artist).
   const playFrom = async (b: any): Promise<Out> => {
+    // A play request with no track list resumes the current song.
+    if (!Array.isArray(b.uris) && typeof b.context_uri !== 'string') {
+      if (!player.getState().playing && player.getState().song) await player.toggle();
+      return ok(null, 204);
+    }
     let ids: string[] = [];
     if (Array.isArray(b.uris)) {
       ids = b.uris.map((u: string) => idOf(u));
