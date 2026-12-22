@@ -4,6 +4,7 @@ import { memo, useEffect, useState, type FC, type ReactElement } from 'react';
 import { Col, Row } from 'antd';
 import { Navbar } from './components/Navbar';
 import { Library } from './components/Library';
+import { PlayingNow } from './components/NowPlaying';
 import NowPlayingBar from './components/PlayingBar';
 import { LanguageModal } from '../Modals/LanguageModal';
 import { LibraryDrawer } from '../Drawers/LibraryDrawer';
@@ -21,6 +22,11 @@ const pct = (value: number) => `${value}%`;
 export const AppLayout: FC<{ children: ReactElement }> = memo((props) => {
   const dispatch = useAppDispatch();
   const libraryCollapsed = useAppSelector(getLibraryCollapsed);
+
+  // The right-hand panel (queue, details, devices) shows when one of them is open.
+  const rightOpen = useAppSelector(
+    (state) => !state.ui.queueCollapsed || !state.ui.detailsCollapsed || !state.ui.devicesCollapsed
+  );
 
   const [isTablet, setIsTablet] = useState(false);
   const isMobile = useIsMobile();
@@ -99,6 +105,14 @@ export const AppLayout: FC<{ children: ReactElement }> = memo((props) => {
               <Panel id='center' style={{ borderRadius: 5 }}>
                 {props.children}
               </Panel>
+
+              {!isMobile && rightOpen ? <Separator className='resize-handler' /> : null}
+
+              {!isMobile && rightOpen ? (
+                <Panel id='right' minSize={18} maxSize={32} defaultSize={24} style={{ borderRadius: 5 }}>
+                  <PlayingNow />
+                </Panel>
+              ) : null}
             </Group>
           </Col>
         </Row>
