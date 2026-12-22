@@ -27,6 +27,14 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
     headers,
     credentials: 'same-origin',
   });
+  // A page of HTML here means the request never reached Synx, so the build has no Synx address.
+  if (!(res.headers.get('content-type') || '').includes('application/json')) {
+    throw new Error(
+      SYNX
+        ? 'Synx did not answer with music data. Check that Synx is running and that VITE_SYNX_URL is right.'
+        : 'This build has no Synx address. Add VITE_SYNX_URL on the Spotimix Render service, then redeploy.'
+    );
+  }
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
     if (res.status === 401) throw new Error('Sign in to Synx to use your music.');
