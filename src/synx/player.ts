@@ -18,7 +18,7 @@ export type PlayerState = {
 };
 
 const audio = new Audio();
-audio.preload = 'auto';
+audio.preload = 'metadata'; // fetch only what plays, not the whole song ahead of time
 
 let state: PlayerState = {
   queue: [],
