@@ -8,6 +8,14 @@ import { ARTISTS_DEFAULT_IMAGE, PLAYLIST_DEFAULT_IMAGE } from '../constants/spot
 type Cache = { songs: synx.Song[]; library: synx.Library; playlists: synx.Playlist[] };
 type Out = { status: number; data: any };
 
+const safeJson = (s: string): any => {
+  try {
+    return s ? JSON.parse(s) : {};
+  } catch {
+    return { raw: s };
+  }
+};
+
 const empty = (): Cache => ({ songs: [], library: { albums: [], artists: [] }, playlists: [] });
 
 let cache: Cache | null = null;
@@ -132,7 +140,7 @@ const trackObj = (s: synx.Song, albumOf: Map<string, synx.Album>) => {
     uri: `spotify:track:${s.id}`,
     href: '',
     external_urls: {},
-    duration_ms: 0,
+    duration_ms: Math.round(((s as any).duration || 0) * 1000),
     explicit: false,
     disc_number: 1,
     track_number: 0,
@@ -197,8 +205,8 @@ export async function handle(config: any): Promise<Out> {
   const method = String(config.method || 'get').toLowerCase();
   const path = String(config.url || '').split('?')[0];
   const params: any = config.params || {};
-  const body: any =
-    typeof config.data === 'string' ? (config.data ? JSON.parse(config.data) : {}) : config.data || {};
+  const raw = config.data;
+  const body: any = typeof raw === 'string' ? safeJson(raw) : raw || {};
 
   const c: Cache = await load().catch(() => empty());
   const { byId, albumOf } = indexOf(c);
@@ -215,7 +223,8 @@ export async function handle(config: any): Promise<Out> {
   // Art for an artist and for a playlist, taken from one of their songs.
   const artistArt = (name: string) =>
     c.library.albums.find((al) => (al.artist || 'Unknown artist') === name)?.songs[0]?.art;
-  const playlistWith = (p: synx.Playlist) => playlistObj(p, p.songs.map((id) => byId.get(id)).find((s) => s?.art)?.art);
+  const playlistWith = (p: synx.Playlist) =>
+    playlistObj(p, (p as any).cover || p.songs.map((id) => byId.get(id)).find((s) => s?.art)?.art);
 
   // Starts playback from Spotify-style play requests: uris, or a context (album, playlist, artist).
   const playFrom = async (b: any): Promise<Out> => {
@@ -302,7 +311,15 @@ export async function handle(config: any): Promise<Out> {
       }
       return ok(page(playlistItems(p.songs), params));
     }
-    if (b === 'images') return ok(null, 202);
+    if (b === 'images') {
+      // A cover picked on the playlist page: base64 image data, saved with the playlist.
+      if (method === 'put') {
+        const type = String(config.headers?.['Content-Type'] || config.headers?.['content-type'] || 'image/jpeg');
+        (p as any).cover = `data:${type};base64,${String(raw || '').replace(/\s/g, '')}`;
+        await persist();
+      }
+      return ok(null, 202);
+    }
     if (method === 'put') {
       if (typeof body.name === 'string' && body.name.trim()) p.name = body.name.trim();
       if (typeof body.description === 'string') (p as any).description = body.description;
