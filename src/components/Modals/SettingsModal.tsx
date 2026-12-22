@@ -12,6 +12,9 @@ type UploadItem = {
   error?: string;
 };
 
+// How many files upload at the same time. More is faster, but uses more of your connection.
+const UPLOAD_AT_ONCE = 3;
+
 const input: React.CSSProperties = {
   padding: '6px 8px',
   borderRadius: 4,
@@ -96,15 +99,23 @@ export const SettingsModal = () => {
       ...list,
       ...picked.map(({ file, id }) => ({ id, name: file.name, progress: 0, state: 'waiting' as const })),
     ]);
-    for (const { file, id } of picked) {
-      setItem(id, { state: 'uploading' });
-      try {
-        await uploadSong(file, { artist, album }, (p) => setItem(id, { progress: p }));
-        setItem(id, { state: 'done', progress: 1 });
-      } catch (e) {
-        setItem(id, { state: 'error', error: (e as Error).message });
+
+    // A small pool: each worker takes the next waiting file until none are left.
+    let nextIndex = 0;
+    const worker = async () => {
+      while (nextIndex < picked.length) {
+        const { file, id } = picked[nextIndex++];
+        setItem(id, { state: 'uploading' });
+        try {
+          await uploadSong(file, { artist, album }, (p) => setItem(id, { progress: p }));
+          setItem(id, { state: 'done', progress: 1 });
+        } catch (e) {
+          setItem(id, { state: 'error', error: (e as Error).message });
+        }
       }
-    }
+    };
+    await Promise.all(Array.from({ length: Math.min(UPLOAD_AT_ONCE, picked.length) }, worker));
+
     resetSynxCache();
     window.dispatchEvent(new Event('synx-library-changed'));
   };
