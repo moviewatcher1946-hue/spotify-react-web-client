@@ -63,7 +63,7 @@ const indexOf = (c: Cache) => {
   return { byId, albumOf };
 };
 
-const artistObj = (name: string | null) => {
+const artistObj = (name: string | null, art?: string) => {
   const label = name || 'Unknown artist';
   const id = encodeURIComponent(label);
   return {
@@ -73,7 +73,7 @@ const artistObj = (name: string | null) => {
     uri: `spotify:artist:${id}`,
     href: '',
     external_urls: {},
-    images: [{ url: ARTISTS_DEFAULT_IMAGE, width: 300, height: 300 }],
+    images: [{ url: art || ARTISTS_DEFAULT_IMAGE, width: 300, height: 300 }],
     genres: [],
     popularity: 0,
     followers: { total: 0 },
@@ -90,8 +90,8 @@ const albumObj = (a: synx.Album) => ({
   uri: `spotify:album:${a.id}`,
   href: '',
   external_urls: {},
-  images: [{ url: PLAYLIST_DEFAULT_IMAGE, width: 300, height: 300 }],
-  artists: [artistObj(a.artist)],
+  images: [{ url: a.songs[0]?.art || PLAYLIST_DEFAULT_IMAGE, width: 300, height: 300 }],
+  artists: [artistObj(a.artist, a.songs[0]?.art)],
   release_date: '',
   release_date_precision: 'day',
   available_markets: [],
@@ -120,7 +120,7 @@ const trackObj = (s: synx.Song, albumOf: Map<string, synx.Album>) => {
   };
 };
 
-const playlistObj = (p: synx.Playlist) => ({
+const playlistObj = (p: synx.Playlist, art?: string) => ({
   id: p.id,
   name: p.name,
   type: 'playlist',
@@ -132,7 +132,7 @@ const playlistObj = (p: synx.Playlist) => ({
   href: '',
   external_urls: {},
   owner: { id: 'synx', display_name: 'Synx', type: 'user' },
-  images: [{ url: PLAYLIST_DEFAULT_IMAGE, width: 300, height: 300 }],
+  images: [{ url: art || PLAYLIST_DEFAULT_IMAGE, width: 300, height: 300 }],
   tracks: { total: p.songs.length, items: [], href: '' },
 });
 
@@ -185,6 +185,11 @@ export async function handle(config: any): Promise<Out> {
       .map((s) => trackObj(s, albumOf));
 
   const playlistItems = (ids: string[]) => tracksOf(ids).map((t) => ({ added_at: '', track: t }));
+
+  // Art for an artist and for a playlist, taken from one of their songs.
+  const artistArt = (name: string) =>
+    c.library.albums.find((al) => (al.artist || 'Unknown artist') === name)?.songs[0]?.art;
+  const playlistWith = (p: synx.Playlist) => playlistObj(p, p.songs.map((id) => byId.get(id)).find((s) => s?.art)?.art);
 
   // Starts playback from Spotify-style play requests: uris, or a context (album, playlist, artist).
   const playFrom = async (b: any): Promise<Out> => {
@@ -240,9 +245,9 @@ export async function handle(config: any): Promise<Out> {
       const p: synx.Playlist = { id: `pl_${Date.now()}`, name: body.name || 'New playlist', songs: [] };
       c.playlists.push(p);
       await persist();
-      return ok(playlistObj(p), 201);
+      return ok(playlistWith(p), 201);
     }
-    return ok(page(c.playlists.map(playlistObj), params));
+    return ok(page(c.playlists.map((p) => playlistWith(p)), params));
   }
 
   if (root === 'playlists' && a) {
@@ -271,7 +276,7 @@ export async function handle(config: any): Promise<Out> {
       await persist();
       return ok(null, 200);
     }
-    return ok({ ...playlistObj(p), tracks: page(playlistItems(p.songs), params) });
+    return ok({ ...playlistWith(p), tracks: page(playlistItems(p.songs), params) });
   }
 
   // Albums and artists
@@ -287,14 +292,14 @@ export async function handle(config: any): Promise<Out> {
     const albums = c.library.albums.filter((x) => (x.artist || 'Unknown artist') === name);
     if (b === 'albums') return ok(page(albums.map(albumObj), params));
     if (b === 'top-tracks') return ok({ tracks: tracksOf(albums.flatMap((x) => x.songs.map((s) => s.id))) });
-    return ok({ ...artistObj(name), albums: page(albums.map(albumObj), params) });
+    return ok({ ...artistObj(name, artistArt(name)), albums: page(albums.map(albumObj), params) });
   }
 
   // Top items, following, history
   if (path === '/me/top/tracks') return ok(page(tracksOf(c.songs.map((s) => s.id)), params));
   if (path === '/me/top/artists') {
     const names = Array.from(new Set(c.library.albums.map((al) => al.artist || 'Unknown artist')));
-    return ok(page(names.map(artistObj), params));
+    return ok(page(names.map((n) => artistObj(n, artistArt(n))), params));
   }
   if (path === '/me/following') return ok({ artists: page([], params) });
   if (path === '/me/player/recently-played') return ok(page([], params));
@@ -307,8 +312,8 @@ export async function handle(config: any): Promise<Out> {
     return ok({
       tracks: page(c.songs.filter((s) => has(s.name)).map((s) => trackObj(s, albumOf)), params),
       albums: page(c.library.albums.filter((al) => has(al.name) || has(al.artist || '')).map(albumObj), params),
-      artists: page(names.filter((n) => has(n)).map((n) => artistObj(n)), params),
-      playlists: page(c.playlists.filter((p) => has(p.name)).map(playlistObj), params),
+      artists: page(names.filter((n) => has(n)).map((n) => artistObj(n, artistArt(n))), params),
+      playlists: page(c.playlists.filter((p) => has(p.name)).map((p) => playlistWith(p)), params),
       episodes: page([], params),
       shows: page([], params),
     });

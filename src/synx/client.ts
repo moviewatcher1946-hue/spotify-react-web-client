@@ -5,7 +5,7 @@
 export const SYNX = ((import.meta.env.VITE_SYNX_URL as string) || '').replace(/\/$/, ''); // empty = same site
 const KEY_STORAGE = 'synx_music_key';
 
-export type Song = { id: string; name: string; size: number; mime: string; modified?: string };
+export type Song = { id: string; name: string; size: number; mime: string; modified?: string; art?: string };
 export type Album = { id: string; name: string; artist: string | null; songs: Song[] };
 export type Library = { albums: Album[]; artists: { name: string; albums: string[] }[] };
 export type Playlist = { id: string; name: string; songs: string[] };
@@ -49,7 +49,7 @@ export async function playUrl(songId: string): Promise<string> {
   return (await call<{ url: string }>(`/music/songs/${encodeURIComponent(songId)}/link`)).url;
 }
 
-// Cover image link, or null when the song's folder has no cover.
+// Cover image link, read from the song's own tags. Null when the song has no embedded picture.
 export async function coverUrl(songId: string): Promise<string | null> {
   try {
     return (await call<{ url: string }>(`/music/songs/${encodeURIComponent(songId)}/cover`)).url;

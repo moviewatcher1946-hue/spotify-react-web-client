@@ -55,6 +55,13 @@ const Home: FC<HomeProps> = memo(() => {
                   onClick={() => void player.playSong(album.songs, 0)}
                   style={{ background: 'none', border: 0, color: 'inherit', textAlign: 'left', cursor: 'pointer', padding: 0 }}
                 >
+                  {album.songs[0]?.art ? (
+                    <img
+                      src={album.songs[0].art}
+                      alt=''
+                      style={{ width: 160, height: 160, objectFit: 'cover', borderRadius: 4, display: 'block', marginBottom: 6 }}
+                    />
+                  ) : null}
                   <div style={{ fontWeight: 600 }}>{album.name}</div>
                   <div style={{ opacity: 0.7 }}>{album.artist ?? ''}</div>
                 </button>
