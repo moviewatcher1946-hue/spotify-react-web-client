@@ -13,8 +13,9 @@ import { Route, BrowserRouter as Router, Routes, useLocation } from 'react-route
 // Redux
 import { Provider } from 'react-redux';
 import { uiActions } from './store/slices/ui';
+import { authActions } from './store/slices/auth';
 import { PersistGate } from 'redux-persist/integration/react';
-import { persistor, store, useAppSelector } from './store/store';
+import { persistor, store, useAppDispatch, useAppSelector } from './store/store';
 
 // Playback (Synx)
 import * as player from './synx/player';
@@ -116,12 +117,19 @@ const RoutesComponent = memo(() => {
 });
 
 const RootComponent = () => {
+  const dispatch = useAppDispatch();
   const language = useAppSelector((state) => state.language.language);
 
   useEffect(() => {
     document.documentElement.setAttribute('lang', language);
     i18next.changeLanguage(language);
   }, [language]);
+
+  // The library, your playlists and the profile need a signed-in user. Without a Spotify login, the user comes
+  // from Synx: /me is answered by the Synx shim, so this sets the user and the sidebar fills in.
+  useEffect(() => {
+    dispatch(authActions.fetchUser());
+  }, [dispatch]);
 
   // Space bar plays and pauses the song, unless the user is typing in a field.
   useEffect(() => {
