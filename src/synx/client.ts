@@ -2,7 +2,9 @@
 // so requests go to the same origin and carry the Synx sign-in cookie. A pasted music key is a fallback
 // for a player running somewhere else.
 
-export const SYNX = ((import.meta.env.VITE_SYNX_URL as string) || '').replace(/\/$/, ''); // empty = same site
+// The Synx address. Empty means the same site. A bare host like synx.ddns.net gets https:// added.
+const rawSynx = ((import.meta.env.VITE_SYNX_URL as string) || '').trim().replace(/\/+$/, '');
+export const SYNX = rawSynx && !/^https?:\/\//i.test(rawSynx) ? `https://${rawSynx}` : rawSynx;
 const KEY_STORAGE = 'synx_music_key';
 
 export type Song = { id: string; name: string; size: number; mime: string; modified?: string; art?: string };
@@ -22,16 +24,18 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
   };
   if (key) headers.Authorization = `Bearer ${key}`;
 
-  const res = await fetch(`${SYNX}/api${path}`, {
+  const url = `${SYNX}/api${path}`;
+  const res = await fetch(url, {
     ...init,
     headers,
     credentials: 'same-origin',
   });
-  // A page of HTML here means the request never reached Synx, so the build has no Synx address.
-  if (!(res.headers.get('content-type') || '').includes('application/json')) {
+  // Synx always answers with JSON. Anything else means the request did not reach Synx.
+  const type = res.headers.get('content-type') || 'no content type';
+  if (!type.includes('application/json')) {
     throw new Error(
       SYNX
-        ? 'Synx did not answer with music data. Check that Synx is running and that VITE_SYNX_URL is right.'
+        ? `Spotimix asked ${url} and got a web page (${type}) instead of music data. Check VITE_SYNX_URL.`
         : 'This build has no Synx address. Add VITE_SYNX_URL on the Spotimix Render service, then redeploy.'
     );
   }
