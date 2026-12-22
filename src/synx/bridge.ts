@@ -1,12 +1,9 @@
 // Copies Synx playback into the Spotify-shaped store that the original player controls read.
-// So the song, the play/pause and progress, and the like button all follow the Synx player.
+// So the song, the play/pause and progress, shuffle, repeat and the like button all follow the Synx player.
 import { store } from '../store/store';
 import { spotifyActions } from '../store/slices/spotify';
 import * as player from './player';
-import { songMeta } from './spotifyShim';
-
-const LIKED_KEY = 'synx_liked';
-const likedIds = (): string[] => JSON.parse(localStorage.getItem(LIKED_KEY) || '[]');
+import { isLiked, songMeta } from './spotifyShim';
 
 let lastKey = '';
 let lastSong: string | null = null;
@@ -15,7 +12,7 @@ const push = () => {
   const s = player.getState();
   const meta = s.song ? songMeta(s.song.id) : null;
   // Only dispatch when something visible changed (position counts in whole seconds).
-  const key = [s.song?.id, s.playing, Math.floor(s.position), Math.floor(s.duration), s.index, s.cover, meta?.id, s.queue.length].join('|');
+  const key = [s.song?.id, s.playing, Math.floor(s.position), Math.floor(s.duration), s.index, s.cover, meta?.id, s.queue.length, s.shuffle, s.repeat].join('|');
   if (key === lastKey) return;
   lastKey = key;
 
@@ -35,8 +32,8 @@ const push = () => {
         paused: !s.playing,
         position: Math.round(s.position * 1000),
         duration,
-        shuffle: false,
-        repeat_mode: 0,
+        shuffle: s.shuffle,
+        repeat_mode: s.repeat === 'off' ? 0 : s.repeat === 'context' ? 1 : 2,
         timestamp: Date.now(),
         context: { uri: meta ? `spotify:album:${meta.id}` : '', metadata: {} },
         disallows: {
@@ -84,7 +81,7 @@ const push = () => {
 
   if (s.song.id !== lastSong) {
     lastSong = s.song.id;
-    store.dispatch(spotifyActions.setLiked({ liked: likedIds().includes(s.song.id) }));
+    store.dispatch(spotifyActions.setLiked({ liked: isLiked(s.song.id) }));
   }
 };
 

@@ -34,7 +34,7 @@ const Home: FC<HomeProps> = memo(() => {
       const [s, lib, pl] = await Promise.all([listSongs(), getLibrary(), getPlaylists()]);
       setSongs(s);
       setAlbums(lib.albums);
-      setPlaylists(pl);
+      setPlaylists(pl.filter((p) => p.id !== 'liked-songs'));
       setError(null);
     } catch (e) {
       setError((e as Error).message);

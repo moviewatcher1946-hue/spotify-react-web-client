@@ -1,6 +1,6 @@
 // The screens still ask for Spotify-shaped data (/me, /playlists, /albums, /artists, /search, /me/player...).
 // This answers those requests from Synx: songs, library albums, playlists, and the Synx player.
-// Likes are kept in this browser, because Synx has no likes.
+// Likes are a playlist in Synx, so they follow you to every browser.
 import * as synx from './client';
 import * as player from './player';
 import { ARTISTS_DEFAULT_IMAGE, PLAYLIST_DEFAULT_IMAGE } from '../constants/spotify';
@@ -17,9 +17,10 @@ const load = (): Promise<Cache> => {
   if (cache) return Promise.resolve(cache);
   if (!pending) {
     pending = Promise.all([synx.listSongs(), synx.getLibrary(), synx.getPlaylists()])
-      .then(([songs, library, playlists]) => {
+      .then(async ([songs, library, playlists]) => {
         const next: Cache = { songs, library, playlists };
         cache = next;
+        await migrateLocalLikes(next).catch(() => {});
         return next;
       })
       .finally(() => {
@@ -43,10 +44,26 @@ const persist = async () => {
   if (cache) await synx.savePlaylists(cache.playlists);
 };
 
-const LIKED_KEY = 'synx_liked';
-const readLiked = (): Set<string> =>
-  new Set<string>(JSON.parse(localStorage.getItem(LIKED_KEY) || '[]') as string[]);
-const writeLiked = (s: Set<string>) => localStorage.setItem(LIKED_KEY, JSON.stringify(Array.from(s)));
+// Likes are one playlist in Synx, so they follow you to every browser.
+const LIKED_ID = 'liked-songs';
+const likedSet = (c: Cache): Set<string> => new Set(c.playlists.find((p) => p.id === LIKED_ID)?.songs ?? []);
+const saveLiked = async (c: Cache, liked: Set<string>) => {
+  const songs = Array.from(liked);
+  const existing = c.playlists.find((p) => p.id === LIKED_ID);
+  if (existing) existing.songs = songs;
+  else c.playlists.push({ id: LIKED_ID, name: 'Liked Songs', songs });
+  await persist();
+};
+// Likes saved in this browser before they moved to Synx are copied over once.
+const migrateLocalLikes = async (c: Cache) => {
+  const raw = localStorage.getItem('synx_liked');
+  if (!raw) return;
+  const liked = likedSet(c);
+  (JSON.parse(raw) as string[]).forEach((id) => liked.add(id));
+  await saveLiked(c, liked);
+  localStorage.removeItem('synx_liked');
+};
+export const isLiked = (id: string): boolean => !!cache && likedSet(cache).has(id);
 
 const idOf = (uri: string): string => String(uri).split(':').pop() || '';
 
@@ -182,7 +199,7 @@ export async function handle(config: any): Promise<Out> {
 
   const c: Cache = await load().catch(() => empty());
   const { byId, albumOf } = indexOf(c);
-  const likedIds = readLiked();
+  const liked = likedSet(c);
 
   const tracksOf = (ids: string[]) =>
     ids
@@ -235,19 +252,19 @@ export async function handle(config: any): Promise<Out> {
   // The signed-in user
   if (path === '/me') return ok(userObj);
 
-  // Likes (kept in this browser)
+  // Likes (a Synx playlist)
   if (path === '/me/library/contains') {
     const uris = String(params.uris || '').split(',').filter(Boolean);
-    return ok(uris.map((u) => likedIds.has(idOf(u))));
+    return ok(uris.map((u) => liked.has(idOf(u))));
   }
   if (path === '/me/library') {
     const uris: string[] = body.uris || [];
-    if (method === 'put') uris.forEach((u) => likedIds.add(idOf(u)));
-    if (method === 'delete') uris.forEach((u) => likedIds.delete(idOf(u)));
-    writeLiked(likedIds);
+    if (method === 'put') uris.forEach((u) => liked.add(idOf(u)));
+    if (method === 'delete') uris.forEach((u) => liked.delete(idOf(u)));
+    await saveLiked(c, liked);
     return ok(null, 200);
   }
-  if (path === '/me/tracks') return ok(page(playlistItems(Array.from(likedIds)), params));
+  if (path === '/me/tracks') return ok(page(playlistItems(Array.from(liked)), params));
 
   // Library and playlists
   if (path === '/me/albums') return ok(page(c.library.albums.map((al) => ({ added_at: '', album: albumObj(al) })), params));
@@ -258,7 +275,7 @@ export async function handle(config: any): Promise<Out> {
       await persist();
       return ok(playlistWith(p), 201);
     }
-    return ok(page(c.playlists.map((p) => playlistWith(p)), params));
+    return ok(page(c.playlists.filter((p) => p.id !== LIKED_ID).map((p) => playlistWith(p)), params));
   }
 
   if (root === 'playlists' && a) {
@@ -324,16 +341,46 @@ export async function handle(config: any): Promise<Out> {
       tracks: page(c.songs.filter((s) => has(s.name)).map((s) => trackObj(s, albumOf)), params),
       albums: page(c.library.albums.filter((al) => has(al.name) || has(al.artist || '')).map(albumObj), params),
       artists: page(names.filter((n) => has(n)).map((n) => artistObj(n, artistArt(n))), params),
-      playlists: page(c.playlists.filter((p) => has(p.name)).map((p) => playlistWith(p)), params),
+      playlists: page(c.playlists.filter((p) => p.id !== LIKED_ID && has(p.name)).map((p) => playlistWith(p)), params),
       episodes: page([], params),
       shows: page([], params),
     });
   }
 
-  // Player: devices, queue, play, and the transport controls
+  // Player: devices, queue, play, shuffle, repeat, and the transport controls
   if (path === '/me/player' && method === 'get') return { status: 204, data: '' };
-  if (path === '/me/player/devices') return ok({ devices: [] });
-  if (path === '/me/player/queue') return ok({ currently_playing: null, queue: [] });
+  if (path === '/me/player/devices') {
+    return ok({
+      devices: [
+        {
+          id: 'synx-browser',
+          is_active: true,
+          is_private_session: false,
+          is_restricted: false,
+          name: 'This browser',
+          type: 'Computer',
+          volume_percent: Math.round(player.getState().volume * 100),
+          supports_volume: true,
+        },
+      ],
+    });
+  }
+  if (path === '/me/player/queue') {
+    const now = player.getState().song;
+    return ok({
+      currently_playing: now ? trackObj(now, albumOf) : null,
+      queue: tracksOf(player.upcoming().map((x) => x.id)),
+    });
+  }
+  if (path === '/me/player/shuffle') {
+    player.setShuffle(String(params.state) === 'true');
+    return ok(null, 204);
+  }
+  if (path === '/me/player/repeat') {
+    const mode = String(params.state);
+    player.setRepeat(mode === 'track' ? 'track' : mode === 'context' ? 'context' : 'off');
+    return ok(null, 204);
+  }
   if (path === '/me/player/play') return playFrom(body);
   if (path.startsWith('/me/player/')) {
     const action = path.slice('/me/player/'.length);
