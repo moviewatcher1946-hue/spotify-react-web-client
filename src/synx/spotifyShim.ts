@@ -120,8 +120,11 @@ const albumObj = (a: synx.Album) => ({
   available_markets: [],
 });
 
+// Each track shows its own embedded cover. Songs outside a library album fall back to a single-song album.
 const trackObj = (s: synx.Song, albumOf: Map<string, synx.Album>) => {
   const album = albumOf.get(s.id);
+  const albumJson: any = albumObj(album ?? { id: `single-${s.id}`, name: s.name, artist: null, songs: [s] });
+  if (s.art) albumJson.images = [{ url: s.art, width: 300, height: 300 }];
   return {
     id: s.id,
     name: s.name,
@@ -139,7 +142,7 @@ const trackObj = (s: synx.Song, albumOf: Map<string, synx.Album>) => {
     preview_url: null,
     available_markets: [],
     artists: [artistObj(album ? album.artist : null)],
-    album: albumObj(album ?? { id: 'unknown', name: 'Unknown album', artist: null, songs: [] }),
+    album: albumJson,
   };
 };
 
