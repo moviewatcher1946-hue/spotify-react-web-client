@@ -1,4 +1,5 @@
-// Home: your albums, loose songs as Singles, playlists, and every song with a menu to add it to a playlist.
+// Home: a Spotify-style overview. Filter chips, a grid of recent playlists and albums with covers,
+// a "Jump back in" row of albums, the loose singles, and every song with an add-to-playlist menu.
 import { FC, memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { Dropdown } from 'antd';
 import { listSongs, getLibrary, getPlaylists, savePlaylists, Album, Playlist, Song } from '../../synx/client';
@@ -9,6 +10,8 @@ interface HomeProps {
   container?: unknown;
 }
 
+type Filter = 'all' | 'playlists' | 'albums' | 'songs';
+
 const fmt = (seconds?: number | null) => {
   if (seconds == null) return '';
   const m = Math.floor(seconds / 60);
@@ -17,13 +20,49 @@ const fmt = (seconds?: number | null) => {
 };
 const durationOf = (s: Song) => (s as any).duration as number | null | undefined;
 
+const chip = (active: boolean): React.CSSProperties => ({
+  padding: '6px 14px',
+  borderRadius: 16,
+  border: 0,
+  cursor: 'pointer',
+  background: active ? '#fff' : '#2a2a2a',
+  color: active ? '#000' : '#fff',
+  fontWeight: 600,
+});
+
+const shortcut: React.CSSProperties = {
+  background: 'rgba(255,255,255,0.08)',
+  borderRadius: 4,
+  display: 'flex',
+  alignItems: 'center',
+  gap: 12,
+  padding: 0,
+  border: 0,
+  color: 'inherit',
+  cursor: 'pointer',
+  overflow: 'hidden',
+  textAlign: 'left',
+  height: 56,
+};
+
+const cover = (size: number): React.CSSProperties => ({
+  width: size,
+  height: size,
+  objectFit: 'cover',
+  flexShrink: 0,
+  borderRadius: 4,
+  display: 'block',
+  background: '#333',
+});
+
 const Home: FC<HomeProps> = memo(() => {
   const [songs, setSongs] = useState<Song[]>([]);
   const [albums, setAlbums] = useState<Album[]>([]);
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [filter, setFilter] = useState('');
+  const [filter, setFilter] = useState<Filter>('all');
+  const [search, setSearch] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
 
   const loadAll = useCallback(async () => {
@@ -53,9 +92,12 @@ const Home: FC<HomeProps> = memo(() => {
   }, [songs, albums]);
 
   const shown = useMemo(() => {
-    const q = filter.trim().toLowerCase();
+    const q = search.trim().toLowerCase();
     return q ? songs.filter((s) => s.name.toLowerCase().includes(q)) : songs;
-  }, [songs, filter]);
+  }, [songs, search]);
+
+  const playlistArt = (p: Playlist): string | undefined =>
+    (p as any).cover || songs.find((s) => s.art && p.songs.includes(s.id))?.art;
 
   const playPlaylist = (p: Playlist) => {
     const queue = p.songs.map((id) => songs.find((s) => s.id === id)).filter((s): s is Song => !!s);
@@ -98,38 +140,71 @@ const Home: FC<HomeProps> = memo(() => {
     );
   }
 
+  // The grid of recent playlists and albums, filtered by the chips.
+  const shortcuts = [
+    ...(filter === 'all' || filter === 'playlists'
+      ? playlists.map((p) => ({
+          key: `p-${p.id}`,
+          name: p.name,
+          art: playlistArt(p),
+          onPlay: () => playPlaylist(p),
+        }))
+      : []),
+    ...(filter === 'all' || filter === 'albums'
+      ? albums.map((al) => ({
+          key: `a-${al.id}`,
+          name: al.name,
+          art: al.songs[0]?.art,
+          onPlay: () => void player.playSong(al.songs, 0),
+        }))
+      : []),
+  ].slice(0, filter === 'all' ? 8 : 24);
+
   return (
     <div style={{ padding: 24, display: 'flex', flexDirection: 'column', gap: 32 }}>
-      <section>
-        <h2>Albums</h2>
-        {albums.length === 0 ? (
-          <p>No albums yet.</p>
-        ) : (
-          <ul style={{ listStyle: 'none', padding: 0, display: 'flex', flexWrap: 'wrap', gap: 16 }}>
-            {albums.map((al) => (
-              <li key={al.id} style={{ width: 160 }}>
-                <button
-                  type='button'
-                  onClick={() => void player.playSong(al.songs, 0)}
-                  style={{ background: 'none', border: 0, color: 'inherit', textAlign: 'left', cursor: 'pointer', padding: 0 }}
-                >
-                  {al.songs[0]?.art ? (
-                    <img
-                      src={al.songs[0].art}
-                      alt=''
-                      style={{ width: 160, height: 160, objectFit: 'cover', borderRadius: 4, display: 'block', marginBottom: 6 }}
-                    />
-                  ) : null}
-                  <div style={{ fontWeight: 600 }}>{al.name}</div>
-                  <div style={{ opacity: 0.7 }}>{al.artist ?? ''}</div>
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        {(['all', 'playlists', 'albums', 'songs'] as Filter[]).map((f) => (
+          <button key={f} type='button' onClick={() => setFilter(f)} style={chip(filter === f)}>
+            {f === 'all' ? 'All' : f === 'playlists' ? 'Playlists' : f === 'albums' ? 'Albums' : 'Songs'}
+          </button>
+        ))}
+      </div>
 
-      {singles.length > 0 ? (
+      {filter === 'songs' ? null : (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 8 }}>
+          {shortcuts.map((item) => (
+            <button key={item.key} type='button' onClick={item.onPlay} style={shortcut}>
+              {item.art ? <img src={item.art} alt='' style={cover(56)} /> : <div style={cover(56)} />}
+              <span style={{ fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', paddingRight: 8 }}>
+                {item.name}
+              </span>
+            </button>
+          ))}
+          {shortcuts.length === 0 ? <p style={{ opacity: 0.7 }}>Nothing here yet. Add music from the Your Library plus menu.</p> : null}
+        </div>
+      )}
+
+      {albums.length > 0 && (filter === 'all' || filter === 'albums') ? (
+        <section>
+          <h2>Jump back in</h2>
+          <div style={{ display: 'flex', gap: 16, overflowX: 'auto', paddingBottom: 8 }}>
+            {albums.map((al) => (
+              <button
+                key={al.id}
+                type='button'
+                onClick={() => void player.playSong(al.songs, 0)}
+                style={{ width: 180, flexShrink: 0, background: 'none', border: 0, color: 'inherit', textAlign: 'left', cursor: 'pointer', padding: 0 }}
+              >
+                {al.songs[0]?.art ? <img src={al.songs[0].art} alt='' style={cover(180)} /> : <div style={cover(180)} />}
+                <div style={{ fontWeight: 700, marginTop: 8, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{al.name}</div>
+                <div style={{ opacity: 0.7, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{al.artist ?? ''}</div>
+              </button>
+            ))}
+          </div>
+        </section>
+      ) : null}
+
+      {singles.length > 0 && (filter === 'all' || filter === 'songs') ? (
         <section>
           <h2>Singles</h2>
           <ul style={{ listStyle: 'none', padding: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -148,76 +223,57 @@ const Home: FC<HomeProps> = memo(() => {
         </section>
       ) : null}
 
-      <section>
-        <h2>Playlists</h2>
-        {playlists.length === 0 ? (
-          <p>No playlists yet.</p>
-        ) : (
-          <ul style={{ listStyle: 'none', padding: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>
-            {playlists.map((p) => (
-              <li key={p.id}>
-                <button
-                  type='button'
-                  onClick={() => playPlaylist(p)}
-                  style={{ background: 'none', border: 0, color: 'inherit', cursor: 'pointer', padding: 0 }}
-                >
-                  {p.name} <span style={{ opacity: 0.6 }}>({p.songs.length})</span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-
-      <section>
-        <h2>All songs</h2>
-        <input
-          placeholder='Filter songs'
-          value={filter}
-          onChange={(e) => setFilter(e.target.value)}
-          style={{ padding: '6px 8px', borderRadius: 4, border: '1px solid #444', background: '#181818', color: 'inherit', width: 280, marginBottom: 12 }}
-        />
-        {notice ? <div style={{ opacity: 0.8, marginBottom: 8 }}>{notice}</div> : null}
-        {songs.length === 0 ? (
-          <p>No songs yet. Add some from the Your Library plus menu.</p>
-        ) : shown.length === 0 ? (
-          <p>No songs match.</p>
-        ) : (
-          <ul style={{ listStyle: 'none', padding: 0, display: 'flex', flexDirection: 'column', gap: 4 }}>
-            {shown.map((song) => {
-              const index = songs.indexOf(song);
-              return (
-                <li key={song.id} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '4px 0' }}>
-                  <button
-                    type='button'
-                    onClick={() => void player.playSong(songs, index)}
-                    style={{ background: 'none', border: 0, color: 'inherit', cursor: 'pointer', padding: 0, textAlign: 'left', flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
-                  >
-                    {song.name}
-                  </button>
-                  <span style={{ opacity: 0.6, minWidth: 44, textAlign: 'right' }}>{fmt(durationOf(song))}</span>
-                  <Dropdown
-                    trigger={['click']}
-                    menu={{
-                      items: playlists.length
-                        ? playlists.map((p) => ({ key: p.id, label: p.name }))
-                        : [{ key: 'none', label: 'Create a playlist first', disabled: true }],
-                      onClick: ({ key }) => void addToPlaylist(song.id, key),
-                    }}
-                  >
+      {filter === 'all' || filter === 'songs' ? (
+        <section>
+          <h2>All songs</h2>
+          <input
+            placeholder='Search songs'
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            style={{ padding: '6px 8px', borderRadius: 4, border: '1px solid #444', background: '#181818', color: 'inherit', width: 280, marginBottom: 12 }}
+          />
+          {notice ? <div style={{ opacity: 0.8, marginBottom: 8 }}>{notice}</div> : null}
+          {songs.length === 0 ? (
+            <p>No songs yet. Add some from the Your Library plus menu.</p>
+          ) : shown.length === 0 ? (
+            <p>No songs match.</p>
+          ) : (
+            <ul style={{ listStyle: 'none', padding: 0, display: 'flex', flexDirection: 'column', gap: 4 }}>
+              {shown.map((song) => {
+                const index = songs.indexOf(song);
+                return (
+                  <li key={song.id} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '4px 0' }}>
                     <button
                       type='button'
-                      style={{ padding: '2px 10px', borderRadius: 4, border: '1px solid #666', background: '#222', color: 'inherit', cursor: 'pointer' }}
+                      onClick={() => void player.playSong(songs, index)}
+                      style={{ background: 'none', border: 0, color: 'inherit', cursor: 'pointer', padding: 0, textAlign: 'left', flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
                     >
-                      + Playlist
+                      {song.name}
                     </button>
-                  </Dropdown>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </section>
+                    <span style={{ opacity: 0.6, minWidth: 44, textAlign: 'right' }}>{fmt(durationOf(song))}</span>
+                    <Dropdown
+                      trigger={['click']}
+                      menu={{
+                        items: playlists.length
+                          ? playlists.map((p) => ({ key: p.id, label: p.name }))
+                          : [{ key: 'none', label: 'Create a playlist first', disabled: true }],
+                        onClick: ({ key }) => void addToPlaylist(song.id, key),
+                      }}
+                    >
+                      <button
+                        type='button'
+                        style={{ padding: '2px 10px', borderRadius: 4, border: '1px solid #666', background: '#222', color: 'inherit', cursor: 'pointer' }}
+                      >
+                        + Playlist
+                      </button>
+                    </Dropdown>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
+      ) : null}
     </div>
   );
 });
