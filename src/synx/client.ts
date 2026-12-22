@@ -11,6 +11,7 @@ export type Song = { id: string; name: string; size: number; mime: string; modif
 export type Album = { id: string; name: string; artist: string | null; songs: Song[] };
 export type Library = { albums: Album[]; artists: { name: string; albums: string[] }[] };
 export type Playlist = { id: string; name: string; songs: string[] };
+export type RecentPlay = { id: string; name: string; at: string };
 
 export const getKey = (): string | null => localStorage.getItem(KEY_STORAGE);
 export const setKey = (key: string) => localStorage.setItem(KEY_STORAGE, key.trim());
@@ -84,6 +85,16 @@ export async function coverUrl(songId: string): Promise<string | null> {
   } catch {
     return null;
   }
+}
+
+// Tells Synx a song started, for "Jump back in" and the top sections. Failures are ignored: playback must never wait on this.
+export function recordPlay(song: Song): void {
+  call('/music/played', { method: 'POST', body: JSON.stringify({ id: song.id, name: song.name }) }).catch(() => {});
+}
+
+// The latest distinct songs played, newest first.
+export async function getRecent(limit = 20): Promise<RecentPlay[]> {
+  return (await call<{ recent: RecentPlay[] }>(`/music/recent?limit=${limit}`)).recent;
 }
 
 export type UploadResult = { id: string; name: string; size: number };
