@@ -1,14 +1,15 @@
-// Settings: the Synx connection, your music key, and music upload. Opened from the header's Settings button.
+// Settings: the Synx connection, your music key, music upload, and deleting songs. Opened from the header's Settings button.
 import { useEffect, useRef, useState } from 'react';
 import { Modal } from 'antd';
-import { SYNX, clearKey, getKey, listSongs, setKey, uploadSong } from '../../synx/client';
+import { SYNX, cleanName, clearKey, getKey, listSongs, setKey, uploadSong, type Song } from '../../synx/client';
+import { deleteSongs } from '../../synx/manage';
 import { resetSynxCache } from '../../synx/spotifyShim';
 
 type UploadItem = {
   id: number;
   name: string;
   progress: number;
-  state: 'waiting' | 'uploading' | 'done' | 'error';
+  state: 'waiting' | 'uploading' | 'done' | 'skipped' | 'error';
   error?: string;
 };
 
@@ -42,13 +43,25 @@ export const SettingsModal = () => {
   const [artist, setArtist] = useState('');
   const [album, setAlbum] = useState('');
   const [items, setItems] = useState<UploadItem[]>([]);
+  const [songs, setSongs] = useState<Song[]>([]);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [deleting, setDeleting] = useState(false);
   const nextId = useRef(0);
   const busy = items.some((i) => i.state === 'uploading' || i.state === 'waiting');
+
+  const loadSongs = async () => {
+    try {
+      setSongs(await listSongs());
+    } catch {
+      setSongs([]);
+    }
+  };
 
   useEffect(() => {
     const show = () => {
       setHasKey(!!getKey());
       setOpen(true);
+      void loadSongs();
     };
     window.addEventListener('synx-open-settings', show);
     return () => window.removeEventListener('synx-open-settings', show);
@@ -58,8 +71,8 @@ export const SettingsModal = () => {
     setTesting(true);
     setStatus(null);
     try {
-      const songs = await listSongs();
-      setStatus({ ok: true, text: `Connected. ${songs.length} songs found.` });
+      const list = await listSongs();
+      setStatus({ ok: true, text: `Connected. ${list.length} songs found.` });
     } catch (e) {
       const msg = (e as Error).message;
       const hint = msg.includes('did not answer')
@@ -79,6 +92,7 @@ export const SettingsModal = () => {
     resetSynxCache();
     setStatus({ ok: true, text: 'Music key saved.' });
     window.dispatchEvent(new Event('synx-library-changed'));
+    void loadSongs();
   };
 
   const removeKey = () => {
@@ -87,6 +101,7 @@ export const SettingsModal = () => {
     resetSynxCache();
     setStatus({ ok: true, text: 'Music key removed.' });
     window.dispatchEvent(new Event('synx-library-changed'));
+    setSongs([]);
   };
 
   const setItem = (id: number, patch: Partial<UploadItem>) =>
@@ -100,14 +115,28 @@ export const SettingsModal = () => {
       ...picked.map(({ file, id }) => ({ id, name: file.name, progress: 0, state: 'waiting' as const })),
     ]);
 
+    // Songs already in Synx, by clean name. A file with the same name is skipped, not uploaded again.
+    let existing: Set<string>;
+    try {
+      existing = new Set((await listSongs()).map((s) => s.name.toLowerCase()));
+    } catch {
+      existing = new Set();
+    }
+
     // A small pool: each worker takes the next waiting file until none are left.
     let nextIndex = 0;
     const worker = async () => {
       while (nextIndex < picked.length) {
         const { file, id } = picked[nextIndex++];
+        const title = cleanName(file.name).toLowerCase();
+        if (existing.has(title)) {
+          setItem(id, { state: 'skipped' });
+          continue;
+        }
         setItem(id, { state: 'uploading' });
         try {
           await uploadSong(file, { artist, album }, (p) => setItem(id, { progress: p }));
+          existing.add(title);
           setItem(id, { state: 'done', progress: 1 });
         } catch (e) {
           setItem(id, { state: 'error', error: (e as Error).message });
@@ -118,6 +147,40 @@ export const SettingsModal = () => {
 
     resetSynxCache();
     window.dispatchEvent(new Event('synx-library-changed'));
+    void loadSongs();
+  };
+
+  const togglePick = (id: string) =>
+    setPicked((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+
+  const selectAll = () => setPicked(new Set(songs.map((s) => s.id)));
+  const clearPicked = () => setPicked(new Set());
+
+  const removePicked = async () => {
+    const ids = Array.from(picked);
+    if (!ids.length) return;
+    if (!window.confirm(`Delete ${ids.length} song${ids.length === 1 ? '' : 's'} from your Synx drive? This cannot be undone here.`)) return;
+    setDeleting(true);
+    try {
+      const result = await deleteSongs(ids);
+      setStatus({
+        ok: result.skipped.length === 0,
+        text: `Deleted ${result.deleted}.${result.skipped.length ? ` Skipped ${result.skipped.length}.` : ''}`,
+      });
+      setPicked(new Set());
+      resetSynxCache();
+      window.dispatchEvent(new Event('synx-library-changed'));
+      await loadSongs();
+    } catch (e) {
+      setStatus({ ok: false, text: (e as Error).message });
+    } finally {
+      setDeleting(false);
+    }
   };
 
   return (
@@ -159,7 +222,8 @@ export const SettingsModal = () => {
       <div style={section}>
         <strong>Upload music</strong>
         <span style={{ opacity: 0.7 }}>
-          Files go into Music / Artist / Album in your Synx drive. Leave Artist or Album empty to skip that level.
+          Files go into Music / Artist / Album in your Synx drive. Leave Artist or Album empty to skip that level. A file
+          that is already in Synx is skipped.
         </span>
         <div style={{ display: 'flex', gap: 8 }}>
           <input style={input} placeholder='Artist' value={artist} onChange={(e) => setArtist(e.target.value)} />
@@ -187,11 +251,41 @@ export const SettingsModal = () => {
                     ? <span style={{ color: '#f87171' }}>{i.error}</span>
                     : i.state === 'done'
                       ? 'Done'
-                      : 'Waiting'}
+                      : i.state === 'skipped'
+                        ? <span style={{ opacity: 0.7 }}>Already in Synx, skipped</span>
+                        : 'Waiting'}
               </li>
             ))}
           </ul>
         ) : null}
+      </div>
+
+      <div style={section}>
+        <strong>Delete songs</strong>
+        <span style={{ opacity: 0.7 }}>Tick the songs to remove from your Synx drive, then press Delete.</span>
+        <div style={{ display: 'flex', gap: 8 }}>
+          <button style={button} onClick={selectAll} disabled={!songs.length}>
+            Select all
+          </button>
+          <button style={button} onClick={clearPicked} disabled={!picked.size}>
+            Clear
+          </button>
+          <button style={button} onClick={removePicked} disabled={!picked.size || deleting}>
+            {deleting ? 'Deleting...' : `Delete ${picked.size || ''}`.trim()}
+          </button>
+        </div>
+        <div style={{ maxHeight: 240, overflowY: 'auto', border: '1px solid #333', borderRadius: 4, padding: 6 }}>
+          {songs.length === 0 ? (
+            <span style={{ opacity: 0.7 }}>No songs loaded.</span>
+          ) : (
+            songs.map((s) => (
+              <label key={s.id} style={{ display: 'flex', gap: 8, alignItems: 'center', padding: '3px 0' }}>
+                <input type='checkbox' checked={picked.has(s.id)} onChange={() => togglePick(s.id)} />
+                <span>{s.name}</span>
+              </label>
+            ))
+          )}
+        </div>
       </div>
 
       {status ? <div style={{ color: status.ok ? '#86efac' : '#f87171' }}>{status.text}</div> : null}
