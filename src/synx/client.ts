@@ -66,6 +66,46 @@ export async function coverUrl(songId: string): Promise<string | null> {
   }
 }
 
+export type UploadResult = { id: string; name: string; size: number };
+
+// Sends one song to your Synx drive, into Music/<artist>/<album> when those are given.
+// Needs a music key with send permission, or your Synx sign-in.
+export function uploadSong(
+  file: File,
+  folder: { artist?: string; album?: string },
+  onProgress: (fraction: number) => void
+): Promise<UploadResult> {
+  const parts = [folder.artist, folder.album].map((p) => (p || '').trim()).filter(Boolean);
+  const query = `name=${encodeURIComponent(file.name)}${
+    parts.length ? `&folder=${encodeURIComponent(parts.join('/'))}` : ''
+  }`;
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', `${SYNX}/api/music/upload?${query}`);
+    xhr.withCredentials = true;
+    const key = getKey();
+    if (key) xhr.setRequestHeader('Authorization', `Bearer ${key}`);
+    xhr.setRequestHeader('Content-Type', file.type || 'application/octet-stream');
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable) onProgress(e.loaded / e.total);
+    };
+    xhr.onload = () => {
+      let body: any = null;
+      try {
+        body = JSON.parse(xhr.responseText);
+      } catch {
+        body = null;
+      }
+      if (xhr.status >= 200 && xhr.status < 300 && body) resolve(body as UploadResult);
+      else if (body?.error) reject(new Error(body.error));
+      else if (xhr.status === 401) reject(new Error('Add a music key with send permission, or sign in to Synx.'));
+      else reject(new Error(`Upload failed (${xhr.status})`));
+    };
+    xhr.onerror = () => reject(new Error('Could not reach Synx. Check VITE_SYNX_URL.'));
+    xhr.send(file);
+  });
+}
+
 // Playlists: one saved list in your drive
 export async function getPlaylists(): Promise<Playlist[]> {
   return (await call<{ playlists: Playlist[] }>('/music/playlists')).playlists;
