@@ -1,6 +1,6 @@
 // Playback for the Synx player. One <audio> element plays the song's Synx link.
 // The player bar reads this state with useSyncExternalStore.
-import { coverUrl, playUrl, type Song } from './client';
+import { coverUrl, playUrl, recordPlay, type Song } from './client';
 
 export type Repeat = 'off' | 'context' | 'track';
 
@@ -84,6 +84,7 @@ const load = async (index: number) => {
   audio.src = await playUrl(song.id);
   audio.volume = state.volume;
   await audio.play();
+  recordPlay(song); // "Jump back in" and the top sections read this history
 
   coverUrl(song.id).then((cover) => {
     if (state.song?.id === song.id) set({ cover });
