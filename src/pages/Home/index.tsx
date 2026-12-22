@@ -1,4 +1,4 @@
-// Home: every song in your Synx library, a filter to browse them, and a menu on each row to add it to a playlist.
+// Home: your albums, loose songs as Singles, playlists, and every song with a menu to add it to a playlist.
 import { FC, memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { Dropdown } from 'antd';
 import { listSongs, getLibrary, getPlaylists, savePlaylists, Album, Playlist, Song } from '../../synx/client';
@@ -45,6 +45,12 @@ const Home: FC<HomeProps> = memo(() => {
     window.addEventListener('synx-library-changed', loadAll);
     return () => window.removeEventListener('synx-library-changed', loadAll);
   }, [loadAll]);
+
+  // Songs that are not in any album folder, e.g. uploaded straight into a playlist.
+  const singles = useMemo(() => {
+    const inAlbum = new Set(albums.flatMap((al) => al.songs.map((s) => s.id)));
+    return songs.filter((s) => !inAlbum.has(s.id));
+  }, [songs, albums]);
 
   const shown = useMemo(() => {
     const q = filter.trim().toLowerCase();
@@ -122,6 +128,25 @@ const Home: FC<HomeProps> = memo(() => {
           </ul>
         )}
       </section>
+
+      {singles.length > 0 ? (
+        <section>
+          <h2>Singles</h2>
+          <ul style={{ listStyle: 'none', padding: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {singles.map((s) => (
+              <li key={s.id}>
+                <button
+                  type='button'
+                  onClick={() => void player.playSong(singles, singles.indexOf(s))}
+                  style={{ background: 'none', border: 0, color: 'inherit', cursor: 'pointer', padding: 0 }}
+                >
+                  {s.name}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
 
       <section>
         <h2>Playlists</h2>
