@@ -150,7 +150,7 @@ const playlistObj = (p: synx.Playlist, art?: string) => ({
   id: p.id,
   name: p.name,
   type: 'playlist',
-  description: '',
+  description: (p as any).description || '',
   public: false,
   collaborative: false,
   snapshot_id: '',
@@ -274,6 +274,7 @@ export async function handle(config: any): Promise<Out> {
   if (path === '/me/playlists') {
     if (method === 'post') {
       const p: synx.Playlist = { id: `pl_${Date.now()}`, name: body.name || 'New playlist', songs: [] };
+      if (typeof body.description === 'string') (p as any).description = body.description;
       c.playlists.push(p);
       await persist();
       return ok(playlistWith(p), 201);
@@ -283,7 +284,7 @@ export async function handle(config: any): Promise<Out> {
 
   if (root === 'playlists' && a) {
     const p = c.playlists.find((x) => x.id === a);
-    if (!p) return notFound('Playlist not found');
+    if (!p) return notFound('Only playlists saved in Synx can be changed. Create one with + to edit it.');
     if (b === 'items') {
       if (method === 'post') {
         for (const u of uriList(body)) {
@@ -303,7 +304,8 @@ export async function handle(config: any): Promise<Out> {
     }
     if (b === 'images') return ok(null, 202);
     if (method === 'put') {
-      if (typeof body.name === 'string') p.name = body.name;
+      if (typeof body.name === 'string' && body.name.trim()) p.name = body.name.trim();
+      if (typeof body.description === 'string') (p as any).description = body.description;
       await persist();
       return ok(null, 200);
     }
