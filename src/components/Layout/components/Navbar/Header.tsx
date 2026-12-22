@@ -89,10 +89,6 @@ const Header = ({ opacity }: { opacity: number; title?: string }) => {
               <LoginButton />
             )
           )}
-          <WhiteButton
-            title='Settings'
-            onClick={() => window.dispatchEvent(new Event('synx-open-settings'))}
-          />
         </Space>
       </div>
     </div>

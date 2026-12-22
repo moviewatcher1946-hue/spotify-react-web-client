@@ -1,41 +1,23 @@
-// Components
-import { Dropdown, message } from 'antd';
+// The library's plus menu: create a playlist, upload files or a folder to a playlist, or open Settings.
+import { Dropdown } from 'antd';
 import { AddIcon, NewPlaylistIcon } from '../../../Icons';
-
-// Utils
 import { memo } from 'react';
-import { useNavigate } from 'react-router-dom';
 
-// I18n
-import { useTranslation } from 'react-i18next';
+const MenuItem = ({ title, description }: { title: string; description: string }) => (
+  <div className='create-playlist-menu-item'>
+    <div className='create-playlist-menu-item__icon'>
+      <NewPlaylistIcon className='create-playlist-menu-item__svg' style={{ height: 20, maxWidth: 20, cursor: 'default' }} />
+    </div>
+    <div className='create-playlist-menu-item__text'>
+      <span className='create-playlist-menu-item__title'>{title}</span>
+      <span className='create-playlist-menu-item__description'>{description}</span>
+    </div>
+  </div>
+);
 
-// Services
-import { playlistService } from '../../../../services/playlists';
-
-// Redux
-import { fetchMyPlaylists } from '../../../../store/slices/yourLibrary';
-import { useAppDispatch, useAppSelector } from '../../../../store/store';
-import { uiActions } from '../../../../store/slices/ui';
+const fire = (name: string) => () => window.dispatchEvent(new Event(name));
 
 export const AddPlaylistButton = memo(() => {
-  const dispatch = useAppDispatch();
-  const navigate = useNavigate();
-  const user = useAppSelector(
-    (state) => state.auth.user,
-    (prev, next) => prev?.id === next?.id
-  );
-
-  const { t } = useTranslation(['navbar']);
-
-  const onClick = () => {
-    if (!user) return dispatch(uiActions.openLoginTooltip());
-    playlistService.createPlaylist(user?.id!, { name: t('My Playlist') }).then((playlist) => {
-      message.success(t('Playlist created'));
-      dispatch(fetchMyPlaylists());
-      navigate(`/playlist/${playlist.data.id}`);
-    });
-  };
-
   return (
     <Dropdown
       placement='bottomRight'
@@ -43,34 +25,14 @@ export const AddPlaylistButton = memo(() => {
       rootClassName='create-playlist-dropdown'
       menu={{
         items: [
-          {
-            key: 'create',
-            onClick,
-            label: (
-              <div className='create-playlist-menu-item'>
-                <div className='create-playlist-menu-item__icon'>
-                  <NewPlaylistIcon
-                    className='create-playlist-menu-item__svg'
-                    style={{
-                      height: 20,
-                      maxWidth: 20,
-                      cursor: 'default',
-                    }}
-                  />
-                </div>
-                <div className='create-playlist-menu-item__text'>
-                  <span className='create-playlist-menu-item__title'>{t('Playlist')}</span>
-                  <span className='create-playlist-menu-item__description'>
-                    {t('Create a playlist with songs or episodes')}
-                  </span>
-                </div>
-              </div>
-            ),
-          },
+          { key: 'create', onClick: fire('synx-library-create'), label: <MenuItem title='Create playlist' description='An empty playlist' /> },
+          { key: 'files', onClick: fire('synx-library-upload-files'), label: <MenuItem title='Upload files' description='Add songs to a playlist' /> },
+          { key: 'folder', onClick: fire('synx-library-upload-folder'), label: <MenuItem title='Upload folder' description='Its songs become a playlist' /> },
+          { key: 'settings', onClick: fire('synx-open-settings'), label: <MenuItem title='Settings' description='Music key and Synx connection' /> },
         ],
       }}
     >
-      <button className='addButton add-playlist-button' aria-label={t('Create a new Playlist')}>
+      <button className='addButton add-playlist-button' aria-label='Add to your library'>
         <AddIcon />
       </button>
     </Dropdown>
