@@ -1,5 +1,3 @@
-import { useCallback } from 'react';
-
 import { Popconfirm, Space } from 'antd';
 import { Link } from 'react-router-dom';
 import { CloseIcon } from '../../../Icons';
@@ -7,6 +5,7 @@ import { WhiteButton } from '../../../Button';
 
 // Utils
 import { useTranslation } from 'react-i18next';
+import { useCallback } from 'react';
 
 // Redux
 import { uiActions } from '../../../../store/slices/ui';
@@ -90,6 +89,10 @@ const Header = ({ opacity }: { opacity: number; title?: string }) => {
               <LoginButton />
             )
           )}
+          <WhiteButton
+            title='Settings'
+            onClick={() => window.dispatchEvent(new Event('synx-open-settings'))}
+          />
         </Space>
       </div>
     </div>

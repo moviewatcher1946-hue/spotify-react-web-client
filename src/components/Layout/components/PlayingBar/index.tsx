@@ -6,6 +6,7 @@ import ExtraControlButtons from './ExtraButtons';
 import NowPlayingBarMobile from './mobilePlayer';
 import { MobileMenu } from './mobileMenu';
 import { SynxKeyModal } from '../../../Modals/SynxKeyModal';
+import { SettingsModal } from '../../../Modals/SettingsModal';
 
 // Connects the Synx player to the store these controls read.
 import '../../../../synx/bridge';
@@ -24,6 +25,7 @@ const NowPlayingBar = () => {
   return (
     <>
       <SynxKeyModal open={keyOpen} onClose={() => setKeyOpen(false)} />
+      <SettingsModal />
 
       <div className='w-full bg-black p-4 flex items-center justify-between h-full mobile-hidden'>
         <SongDetails />
