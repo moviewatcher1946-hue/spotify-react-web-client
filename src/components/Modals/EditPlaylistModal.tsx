@@ -29,6 +29,10 @@ const toBase64 = (file: File): Promise<string> =>
     reader.onerror = reject;
   });
 
+// The reason the save failed, as Synx or Spotimix reported it.
+const reasonOf = (error: any): string =>
+  error?.response?.data?.error?.message || error?.response?.data?.error || error?.message || 'Failed to update playlist';
+
 export const EditPlaylistModal = memo(() => {
   const dispatch = useAppDispatch();
   const formRef = useRef<FormInstance>(null);
@@ -119,7 +123,7 @@ export const EditPlaylistModal = memo(() => {
               return true;
             } catch (error) {
               setLoading(false);
-              message.error('Failed to update playlist');
+              message.error(reasonOf(error));
               return false;
             }
           }}
