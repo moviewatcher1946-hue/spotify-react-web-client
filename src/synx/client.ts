@@ -16,6 +16,14 @@ export const getKey = (): string | null => localStorage.getItem(KEY_STORAGE);
 export const setKey = (key: string) => localStorage.setItem(KEY_STORAGE, key.trim());
 export const clearKey = () => localStorage.removeItem(KEY_STORAGE);
 
+// A file name shown as a song title: "03. Song Title.mp3" becomes "Song Title".
+// The extension and a leading track number are removed. Names without them are left as they are.
+export const cleanName = (file: string): string => {
+  const noExt = file.replace(/\.[a-z0-9]{2,4}$/i, '');
+  const noNumber = noExt.replace(/^\s*\d{1,3}\s*[.)_-]\s+/, '').trim();
+  return noNumber || file;
+};
+
 async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
   const key = getKey();
   const headers: Record<string, string> = {
@@ -47,13 +55,21 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
   return res.json() as Promise<T>;
 }
 
-// Songs and library
+// Songs and library. Names are cleaned here, once, so every screen shows the same title.
 export async function listSongs(): Promise<Song[]> {
-  return (await call<{ songs: Song[] }>('/music/songs')).songs;
+  const songs = (await call<{ songs: Song[] }>('/music/songs')).songs;
+  return songs.map((s) => ({ ...s, name: cleanName(s.name) }));
 }
 
-export function getLibrary(): Promise<Library> {
-  return call<Library>('/music/library');
+export async function getLibrary(): Promise<Library> {
+  const lib = await call<Library>('/music/library');
+  return {
+    ...lib,
+    albums: lib.albums.map((al) => ({
+      ...al,
+      songs: al.songs.map((s) => ({ ...s, name: cleanName(s.name) })),
+    })),
+  };
 }
 
 // Play link for a song. The link is stable, so the browser and the service worker can cache it.
