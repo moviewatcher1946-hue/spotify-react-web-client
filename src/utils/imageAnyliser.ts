@@ -1,16 +1,20 @@
 import { getColor } from 'colorthief';
 
 /* eslint-disable eqeqeq */
-function loadImage(src: string): Promise<HTMLImageElement> {
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    img.crossOrigin = 'Anonymous';
-    img.addEventListener('load', () => {
-      resolve(img);
+const DEFAULT_HEX = '#000000';
+
+// Loads a picture for analysis. First asks for it with CORS, so the colours can be read. If the server does not
+// allow that, it loads the picture normally instead, so the cover still shows. It never rejects.
+function loadImage(src: string): Promise<HTMLImageElement | null> {
+  const attempt = (crossOrigin: string | null) =>
+    new Promise<HTMLImageElement | null>((resolve) => {
+      const img = new Image();
+      if (crossOrigin) img.crossOrigin = crossOrigin;
+      img.addEventListener('load', () => resolve(img));
+      img.addEventListener('error', () => resolve(null));
+      img.src = src;
     });
-    img.addEventListener('error', reject);
-    img.src = src;
-  });
+  return attempt('Anonymous').then((img) => img ?? attempt(null));
 }
 
 function getAverageRGB(imgEl: HTMLImageElement) {
@@ -38,7 +42,7 @@ function getAverageRGB(imgEl: HTMLImageElement) {
   try {
     data = context.getImageData(0, 0, width, height);
   } catch (e) {
-    /* security error, img on diff domain */
+    /* security error, img on diff domain: the colours cannot be read */
     return defaultRGB;
   }
 
@@ -50,6 +54,8 @@ function getAverageRGB(imgEl: HTMLImageElement) {
     rgb.g += data.data[i + 1];
     rgb.b += data.data[i + 2];
   }
+
+  if (!count) return defaultRGB;
 
   // ~~ used to floor values
   rgb.r = ~~(rgb.r / count);
@@ -69,12 +75,18 @@ function rgbToHex(r: number, g: number, b: number) {
 
 export const getImageAnalysis = async (src: string) => {
   const img = await loadImage(src);
+  if (!img) return DEFAULT_HEX;
   const response = getAverageRGB(img);
   return rgbToHex(response.r, response.g, response.b);
 };
 
 export const getImageAnalysis2 = async (src: string) => {
   const img = await loadImage(src);
-  const color = await getColor(img);
-  return color?.hex() ?? '#000000';
+  if (!img) return DEFAULT_HEX;
+  try {
+    const color = await getColor(img);
+    return color?.hex() ?? DEFAULT_HEX;
+  } catch {
+    return DEFAULT_HEX;
+  }
 };
