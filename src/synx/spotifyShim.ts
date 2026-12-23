@@ -3,6 +3,7 @@
 // Likes are a playlist in Synx, so they follow you to every browser.
 import * as synx from './client';
 import * as player from './player';
+import { getArtistImages } from './artists';
 import { ARTISTS_DEFAULT_IMAGE, PLAYLIST_DEFAULT_IMAGE } from '../constants/spotify';
 
 type Cache = { songs: synx.Song[]; library: synx.Library; playlists: synx.Playlist[] };
@@ -24,9 +25,14 @@ let pending: Promise<Cache> | null = null;
 const load = (): Promise<Cache> => {
   if (cache) return Promise.resolve(cache);
   if (!pending) {
-    pending = Promise.all([synx.listSongs(), synx.getLibrary(), synx.getPlaylists()])
-      .then(async ([songs, library, playlists]) => {
-        const next: Cache = { songs, library, playlists };
+    pending = Promise.all([synx.listSongs(), synx.getLibrary(), synx.getPlaylists(), getArtistImages().catch(() => ({}))])
+      .then(async ([songs, library, playlists, images]) => {
+        // Each artist's photo, if you set one in Settings.
+        const artists = Array.from(new Set(library.albums.map((al) => al.artist || 'Unknown artist'))).map((name) => ({
+          name,
+          image: images[name],
+        }));
+        const next: Cache = { songs, library: { ...library, artists: artists as any }, playlists };
         cache = next;
         await migrateLocalLikes(next).catch(() => {});
         return next;
@@ -220,14 +226,14 @@ export async function handle(config: any): Promise<Out> {
 
   const playlistItems = (ids: string[]) => tracksOf(ids).map((t) => ({ added_at: '', track: t }));
 
-  // Art for an artist and for a playlist, taken from one of their songs.
+  // Art for an artist: their own photo if you set one, otherwise a cover from one of their songs.
   const artistArt = (name: string) =>
     (c.library as any).artists?.find((x: any) => x.name === name)?.image ||
     c.library.albums.find((al) => (al.artist || 'Unknown artist') === name)?.songs[0]?.art;
   const playlistWith = (p: synx.Playlist) =>
     playlistObj(p, (p as any).cover || p.songs.map((id) => byId.get(id)).find((s) => s?.art)?.art);
 
-  // Artists in your library, with their covers. Used by the sidebar (followed artists) and the artists lists.
+  // Artists in your library, with their photos. Used by the sidebar (followed artists) and the artists lists.
   const artistsOf = () =>
     Array.from(new Set(c.library.albums.map((al) => al.artist || 'Unknown artist'))).map((n) =>
       artistObj(n, artistArt(n))
