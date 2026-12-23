@@ -26,10 +26,9 @@ export const AppLayout: FC<{ children: ReactElement }> = memo((props) => {
   const [isTablet, setIsTablet] = useState(false);
   const isMobile = useIsMobile();
 
-  // The key is versioned: any panel sizes saved by an older build are ignored, so the right column
-  // (queue) gets its normal width instead of the squeezed width saved before it existed.
+  // The key is versioned: sizes saved by an older build are ignored.
   const { defaultLayout, onLayoutChanged } = useDefaultLayout({
-    id: 'persistence-v3',
+    id: 'persistence-v4',
     storage: localStorage,
     panelIds: ['left', 'center', 'right'],
   });
@@ -56,6 +55,9 @@ export const AppLayout: FC<{ children: ReactElement }> = memo((props) => {
     : libraryCollapsed
       ? { minSize: 85, maxSize: 85, defaultSize: 85 }
       : { minSize: 280, maxSize: pct(28), defaultSize: pct(22) };
+
+  // The queue column can be dragged between 18% and 45% of the window width, and starts at 26%.
+  const rightPanelSize = { minSize: 18, maxSize: 45, defaultSize: 26 };
 
   return (
     <>
@@ -99,7 +101,7 @@ export const AppLayout: FC<{ children: ReactElement }> = memo((props) => {
 
               {!isMobile ? <Separator className='resize-handler' /> : null}
 
-              <Panel id='center' style={{ borderRadius: 5 }}>
+              <Panel id='center' minSize={30} style={{ borderRadius: 5 }}>
                 {props.children}
               </Panel>
 
@@ -107,7 +109,7 @@ export const AppLayout: FC<{ children: ReactElement }> = memo((props) => {
 
               {/* The right column is always on desktop, as in Spotify: Now Playing, queue and details. */}
               {!isMobile ? (
-                <Panel id='right' minSize={18} maxSize={32} defaultSize={24} style={{ borderRadius: 5 }}>
+                <Panel id='right' {...rightPanelSize} style={{ borderRadius: 5 }}>
                   <PlayingNow />
                 </Panel>
               ) : null}
