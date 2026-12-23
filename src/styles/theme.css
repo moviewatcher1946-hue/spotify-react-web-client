@@ -25,3 +25,34 @@ input::placeholder,
 textarea::placeholder {
   color: #9ca3af;
 }
+
+/* Panel resize handles: the original handle is 1px wide and invisible until hovered, so it cannot be grabbed.
+   This gives it a 10px grab area that shows a line on hover. */
+.resize-handler {
+  width: 10px !important;
+  flex: 0 0 10px !important;
+  margin-left: -4px !important;
+  margin-right: -4px !important;
+  cursor: col-resize !important;
+  background: transparent;
+  opacity: 1 !important;
+  position: relative;
+  z-index: 5;
+}
+
+.resize-handler::after {
+  content: '';
+  position: absolute;
+  top: 10px;
+  bottom: 10px;
+  left: 4px;
+  width: 2px;
+  border-radius: 2px;
+  background: transparent;
+  transition: background-color 0.2s;
+}
+
+.resize-handler:hover::after,
+.resize-handler:active::after {
+  background: #626262;
+}
