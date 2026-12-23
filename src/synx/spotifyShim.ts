@@ -289,8 +289,14 @@ export async function handle(config: any): Promise<Out> {
   }
   if (path === '/me/library') {
     const uris: string[] = body.uris || [];
+    // "Delete playlist" comes here as a remove-from-library request for a playlist: delete that playlist.
+    const playlistIds = uris.filter((u) => String(u).startsWith('spotify:playlist:')).map((u) => idOf(u));
+    if (method === 'delete' && playlistIds.length) {
+      c.playlists = c.playlists.filter((p) => !playlistIds.includes(p.id));
+      await persist();
+    }
     if (method === 'put') uris.forEach((u) => liked.add(idOf(u)));
-    if (method === 'delete') uris.forEach((u) => liked.delete(idOf(u)));
+    if (method === 'delete') uris.filter((u) => !String(u).startsWith('spotify:playlist:')).forEach((u) => liked.delete(idOf(u)));
     await saveLiked(c, liked);
     return ok(null, 200);
   }
@@ -364,7 +370,21 @@ export async function handle(config: any): Promise<Out> {
   }
 
   // Top items, following, history
-  if (path === '/me/top/tracks') return ok(page(tracksOf(c.songs.map((s) => s.id)), params));
+  if (path === '/me/top/tracks') {
+    // With seeds (the songs of a playlist), recommend library songs that are not already in that playlist.
+    // Songs by the same artists come first. Without seeds, this is simply your songs.
+    const seeds = String(params.seed_tracks || '').split(',').filter(Boolean);
+    if (seeds.length) {
+      const exclude = new Set<string>(seeds);
+      for (const p of c.playlists) if (p.songs.some((id) => seeds.includes(id))) p.songs.forEach((id) => exclude.add(id));
+      const seedArtists = new Set(seeds.map((id) => albumOf.get(id)?.artist).filter((x): x is string => !!x));
+      const candidates = c.songs
+        .filter((s) => !exclude.has(s.id))
+        .sort((x, y) => Number(seedArtists.has(albumOf.get(y.id)?.artist || '')) - Number(seedArtists.has(albumOf.get(x.id)?.artist || '')));
+      return ok(page(tracksOf(candidates.map((s) => s.id)), params));
+    }
+    return ok(page(tracksOf(c.songs.map((s) => s.id)), params));
+  }
   if (path === '/me/top/artists') return ok(page(artistsOf(), params));
   // Followed artists: the artists in your Synx library, shown as round images in the sidebar.
   if (path === '/me/following') return ok({ artists: page(artistsOf(), params) });
