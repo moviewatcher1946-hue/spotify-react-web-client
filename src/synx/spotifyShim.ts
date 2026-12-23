@@ -25,7 +25,12 @@ let pending: Promise<Cache> | null = null;
 const load = (): Promise<Cache> => {
   if (cache) return Promise.resolve(cache);
   if (!pending) {
-    pending = Promise.all([synx.listSongs(), synx.getLibrary(), synx.getPlaylists(), getArtistImages().catch(() => ({}))])
+    pending = Promise.all([
+      synx.listSongs(),
+      synx.getLibrary(),
+      synx.getPlaylists(),
+      getArtistImages().catch((): Record<string, string> => ({})),
+    ])
       .then(async ([songs, library, playlists, images]) => {
         // Each artist's photo, if you set one in Settings.
         const artists = Array.from(new Set(library.albums.map((al) => al.artist || 'Unknown artist'))).map((name) => ({
