@@ -8,6 +8,7 @@ import { MobileMenu } from './mobileMenu';
 import { SynxKeyModal } from '../../../Modals/SynxKeyModal';
 import { SettingsModal } from '../../../Modals/SettingsModal';
 import { LibraryModal } from '../../../Modals/LibraryModal';
+import { SongsModal } from '../../../Modals/SongsModal';
 
 // Connects the Synx player to the store these controls read.
 import '../../../../synx/bridge';
@@ -28,6 +29,7 @@ const NowPlayingBar = () => {
       <SynxKeyModal open={keyOpen} onClose={() => setKeyOpen(false)} />
       <SettingsModal />
       <LibraryModal />
+      <SongsModal />
 
       <div className='w-full bg-black p-4 flex items-center justify-between h-full mobile-hidden'>
         <SongDetails />
