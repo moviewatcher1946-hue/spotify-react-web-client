@@ -14,6 +14,7 @@ import { Route, BrowserRouter as Router, Routes, useLocation } from 'react-route
 import { Provider } from 'react-redux';
 import { uiActions } from './store/slices/ui';
 import { authActions } from './store/slices/auth';
+import { spotifyActions } from './store/slices/spotify';
 import { PersistGate } from 'redux-persist/integration/react';
 import { persistor, store, useAppDispatch, useAppSelector } from './store/store';
 
@@ -116,6 +117,33 @@ const RoutesComponent = memo(() => {
   );
 });
 
+// The song rows, the playing animation and the highlighted track read the playback state in Spotify's shape.
+// This copies the Synx player into that shape each time it changes.
+const toSpotifyState = (s: ReturnType<typeof player.getState>) => {
+  if (!s.song) return null;
+  const durationMs = Math.round(s.duration * 1000);
+  return {
+    // The rows read this flag inverted: it is true while a song is playing.
+    paused: s.playing,
+    position: Math.round(s.position * 1000),
+    duration: durationMs,
+    shuffle: s.shuffle,
+    repeat_mode: s.repeat === 'off' ? 0 : s.repeat === 'track' ? 1 : 2,
+    disallows: { skipping_prev: false, skipping_next: false, pausing: false, resuming: false, seeking: false },
+    track_window: {
+      current_track: {
+        id: s.song.id,
+        uri: `spotify:track:${s.song.id}`,
+        name: s.song.name,
+        duration_ms: durationMs,
+        explicit: false,
+        album: { id: s.song.id, name: '', images: s.cover ? [{ url: s.cover, width: 300, height: 300 }] : [] },
+        artists: [{ name: '' }],
+      },
+    },
+  };
+};
+
 const RootComponent = () => {
   const dispatch = useAppDispatch();
   const language = useAppSelector((state) => state.language.language);
@@ -124,6 +152,15 @@ const RootComponent = () => {
     document.documentElement.setAttribute('lang', language);
     i18next.changeLanguage(language);
   }, [language]);
+
+  // Keeps the Spotify-shaped playback state in step with the Synx player.
+  useEffect(() => {
+    const push = () => {
+      dispatch(spotifyActions.setState({ state: toSpotifyState(player.getState()) }));
+    };
+    push();
+    return player.subscribe(push);
+  }, [dispatch]);
 
   // The library, your playlists and the profile need a signed-in user. Without a Spotify login, the user comes
   // from Synx: /me is answered by the Synx shim, so this sets the user and the sidebar fills in.
