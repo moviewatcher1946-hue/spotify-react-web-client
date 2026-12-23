@@ -26,8 +26,9 @@ export const AppLayout: FC<{ children: ReactElement }> = memo((props) => {
   const [isTablet, setIsTablet] = useState(false);
   const isMobile = useIsMobile();
 
+  // The key is versioned: a panel size saved by an older build (or a squashed queue) is ignored.
   const { defaultLayout, onLayoutChanged } = useDefaultLayout({
-    id: 'persistence',
+    id: 'persistence-v2',
     storage: localStorage,
     panelIds: ['left', 'center', 'right'],
   });
