@@ -71,8 +71,16 @@ export const PlayistActionsWrapper: FC<PlayistActionsWrapperProps> = memo((props
         {
           label: t('Delete playlist'),
           key: '2',
-          disabled: true,
           icon: <DeleteIcon />,
+          onClick: () => {
+            if (!handleUserValidation()) return;
+            if (!window.confirm(`Delete "${playlist.name}"? The songs stay in your library.`)) return;
+            return userService.unfollowPlaylist(playlist.id).then(() => {
+              dispatch(yourLibraryActions.fetchMyPlaylists());
+              props.onRefresh?.();
+              message.open({ type: 'success', content: t('Playlist deleted') });
+            });
+          },
         },
         {
           type: 'divider',
