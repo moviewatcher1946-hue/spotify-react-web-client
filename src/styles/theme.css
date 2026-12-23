@@ -1,0 +1,27 @@
+/* Global text colour for the whole app. The page background is black, so text must be light by default.
+   Without this, text falls back to the browser's default black and cannot be read. */
+html,
+body,
+#root {
+  background-color: #121212;
+  color: #ffffff;
+}
+
+/* Secondary text (subtitles, artist names, hints) uses the Spotify grey. */
+.text-secondary,
+.secondary-text {
+  color: #b3b3b3;
+}
+
+/* Buttons and inputs inherit the light colour, unless a component sets its own. */
+button,
+input,
+textarea,
+select {
+  color: inherit;
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: #9ca3af;
+}
