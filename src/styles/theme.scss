@@ -1,0 +1,26 @@
+// Global theme: the page's default text colour and background come from the repo's own variables.
+@import './variables';
+
+html,
+body,
+#root {
+  color: $text-primary-color;
+  background-color: $background-color;
+}
+
+// Text inside the app is white by default. Secondary text (captions, meta) keeps its own colour.
+.main-container,
+.Main-section,
+.Navigation-section,
+.library,
+.playlist-table,
+.search-page,
+.home {
+  color: $text-primary-color;
+}
+
+// Links and buttons inherit the colour around them instead of the browser's default blue or black.
+a,
+button {
+  color: inherit;
+}
