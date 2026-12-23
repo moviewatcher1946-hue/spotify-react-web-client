@@ -32,7 +32,7 @@ interface GetPlaylistItemsParams extends PaginationQueryParams {
  */
 const getPlaylistItems = async (
   playlistId: string,
-  params: GetPlaylistItemsParams = { limit: 50 }
+  params: GetPlaylistItemsParams = { limit: 100 }
 ) => {
   const response = await axios.get<Pagination<PlaylistItem>>(`/playlists/${playlistId}/items`, {
     params,
