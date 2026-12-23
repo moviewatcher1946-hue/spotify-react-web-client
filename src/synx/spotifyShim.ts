@@ -165,7 +165,7 @@ const trackObj = (s: synx.Song, albumOf: Map<string, synx.Album>) => {
   };
 };
 
-const playlistObj = (p: synx.Playlist, art?: string) => ({
+const playlistObj = (p: synx.Playlist, art?: string, total: number = p.songs.length) => ({
   id: p.id,
   name: p.name,
   type: 'playlist',
@@ -178,7 +178,7 @@ const playlistObj = (p: synx.Playlist, art?: string) => ({
   external_urls: {},
   owner: { id: 'synx', display_name: 'Synx', type: 'user' },
   images: [{ url: art || PLAYLIST_DEFAULT_IMAGE, width: 300, height: 300 }],
-  tracks: { total: p.songs.length, items: [], href: '' },
+  tracks: { total, items: [], href: '' },
 });
 
 const userObj = {
@@ -235,8 +235,13 @@ export async function handle(config: any): Promise<Out> {
   const artistArt = (name: string) =>
     (c.library as any).artists?.find((x: any) => x.name === name)?.image ||
     c.library.albums.find((al) => (al.artist || 'Unknown artist') === name)?.songs[0]?.art;
+  // The count is the songs that can actually be shown, so the header matches the table.
   const playlistWith = (p: synx.Playlist) =>
-    playlistObj(p, (p as any).cover || p.songs.map((id) => byId.get(id)).find((s) => s?.art)?.art);
+    playlistObj(
+      p,
+      (p as any).cover || p.songs.map((id) => byId.get(id)).find((s) => s?.art)?.art,
+      p.songs.filter((id) => byId.has(id)).length
+    );
 
   // Artists in your library, with their photos. Used by the sidebar (followed artists) and the artists lists.
   const artistsOf = () =>
