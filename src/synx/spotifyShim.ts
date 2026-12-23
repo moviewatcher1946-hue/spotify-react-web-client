@@ -195,8 +195,9 @@ const userObj = {
   email: '',
 };
 
+// No limit asked for: return everything. A limit is only applied when the screen asks for one.
 const page = (items: any[], params: any = {}) => {
-  const limit = Number(params.limit ?? 50);
+  const limit = params.limit !== undefined ? Number(params.limit) : items.length;
   const offset = Number(params.offset ?? 0);
   return {
     items: items.slice(offset, offset + limit),
