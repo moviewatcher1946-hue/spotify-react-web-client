@@ -23,18 +23,13 @@ export const AppLayout: FC<{ children: ReactElement }> = memo((props) => {
   const dispatch = useAppDispatch();
   const libraryCollapsed = useAppSelector(getLibraryCollapsed);
 
-  // The right-hand panel (queue, details, devices) shows when one of them is open.
-  const rightOpen = useAppSelector(
-    (state) => !state.ui.queueCollapsed || !state.ui.detailsCollapsed || !state.ui.devicesCollapsed
-  );
-
   const [isTablet, setIsTablet] = useState(false);
   const isMobile = useIsMobile();
 
   const { defaultLayout, onLayoutChanged } = useDefaultLayout({
     id: 'persistence',
     storage: localStorage,
-    panelIds: ['left', 'center'],
+    panelIds: ['left', 'center', 'right'],
   });
 
   useEffect(() => {
@@ -106,9 +101,10 @@ export const AppLayout: FC<{ children: ReactElement }> = memo((props) => {
                 {props.children}
               </Panel>
 
-              {!isMobile && rightOpen ? <Separator className='resize-handler' /> : null}
+              {!isMobile ? <Separator className='resize-handler' /> : null}
 
-              {!isMobile && rightOpen ? (
+              {/* The right column is always on desktop, as in Spotify: Now Playing, queue and details. */}
+              {!isMobile ? (
                 <Panel id='right' minSize={18} maxSize={32} defaultSize={24} style={{ borderRadius: 5 }}>
                   <PlayingNow />
                 </Panel>
