@@ -222,6 +222,7 @@ export async function handle(config: any): Promise<Out> {
 
   // Art for an artist and for a playlist, taken from one of their songs.
   const artistArt = (name: string) =>
+    (c.library as any).artists?.find((x: any) => x.name === name)?.image ||
     c.library.albums.find((al) => (al.artist || 'Unknown artist') === name)?.songs[0]?.art;
   const playlistWith = (p: synx.Playlist) =>
     playlistObj(p, (p as any).cover || p.songs.map((id) => byId.get(id)).find((s) => s?.art)?.art);
