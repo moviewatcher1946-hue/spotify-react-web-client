@@ -227,6 +227,12 @@ export async function handle(config: any): Promise<Out> {
   const playlistWith = (p: synx.Playlist) =>
     playlistObj(p, (p as any).cover || p.songs.map((id) => byId.get(id)).find((s) => s?.art)?.art);
 
+  // Artists in your library, with their covers. Used by the sidebar (followed artists) and the artists lists.
+  const artistsOf = () =>
+    Array.from(new Set(c.library.albums.map((al) => al.artist || 'Unknown artist'))).map((n) =>
+      artistObj(n, artistArt(n))
+    );
+
   // Starts playback from Spotify-style play requests: uris, or a context (album, playlist, artist).
   const playFrom = async (b: any): Promise<Out> => {
     // A play request with no track list resumes the current song.
@@ -348,11 +354,9 @@ export async function handle(config: any): Promise<Out> {
 
   // Top items, following, history
   if (path === '/me/top/tracks') return ok(page(tracksOf(c.songs.map((s) => s.id)), params));
-  if (path === '/me/top/artists') {
-    const names = Array.from(new Set(c.library.albums.map((al) => al.artist || 'Unknown artist')));
-    return ok(page(names.map((n) => artistObj(n, artistArt(n))), params));
-  }
-  if (path === '/me/following') return ok({ artists: page([], params) });
+  if (path === '/me/top/artists') return ok(page(artistsOf(), params));
+  // Followed artists: the artists in your Synx library, shown as round images in the sidebar.
+  if (path === '/me/following') return ok({ artists: page(artistsOf(), params) });
   if (path === '/me/player/recently-played') return ok(page([], params));
 
   // Search
