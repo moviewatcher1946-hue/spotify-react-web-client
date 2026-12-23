@@ -121,7 +121,7 @@ const RoutesComponent = memo(() => {
 });
 
 // The song rows, the playing animation and the highlighted track read the playback state in Spotify's shape.
-// This copies the Synx player into that shape each time it changes.
+// This copies the Synx player into that shape each time it changes. Every object the rows read has its id and uri.
 const toSpotifyState = (s: ReturnType<typeof player.getState>) => {
   if (!s.song) return null;
   const durationMs = Math.round(s.duration * 1000);
@@ -143,8 +143,14 @@ const toSpotifyState = (s: ReturnType<typeof player.getState>) => {
         name: s.song.name,
         duration_ms: durationMs,
         explicit: false,
-        album: { id: s.song.id, name: '', images },
-        artists: [{ name: '' }],
+        album: {
+          id: s.song.id,
+          uri: `spotify:album:${s.song.id}`,
+          name: '',
+          images,
+          artists: [],
+        },
+        artists: [{ id: s.song.id, uri: `spotify:artist:${s.song.id}`, name: '' }],
       },
     },
   };
