@@ -61,6 +61,9 @@ interface SongViewProps extends DefaultProps {
   fields: ((props: ComponentProps) => React.ReactElement | null)[];
 }
 
+// The cover of a song, or nothing. Songs without an image must not break the row.
+const coverOf = (song: Track): string | undefined => song?.album?.images?.[0]?.url;
+
 const getArtists = (artists: Track['artists']) => {
   return artists.slice(0, 3).map((a, i) => (
     <span key={a.id}>
@@ -83,7 +86,7 @@ const ClickeableCover = (props: ComponentProps) => {
     </button>
   );
 
-  const imageUrl = (song?.album?.images || [])[0]?.url;
+  const imageUrl = coverOf(song);
   if (!imageUrl) return null;
 
   return (
@@ -92,7 +95,7 @@ const ClickeableCover = (props: ComponentProps) => {
         <div>
           <img
             src={imageUrl}
-            alt={song.album.name}
+            alt={song.album?.name || song.name}
             className='rounded-md'
             style={{ width: 40, height: 40 }}
           />
@@ -134,12 +137,10 @@ const Title = (props: ComponentProps) => {
 const Cover = ({ song, isList }: ComponentProps) => {
   if (!isList) return null;
 
-  const imageUrl = (song?.album?.images || [])[0]?.url;
+  const imageUrl = coverOf(song);
   if (!imageUrl) return null;
 
-  return (
-    <img alt='song cover' src={song.album?.images[0].url} className='w-10 h-10 mr-4 rounded-md' />
-  );
+  return <img alt='song cover' src={imageUrl} className='w-10 h-10 mr-4 rounded-md' />;
 };
 
 const TitleWithCover = (props: ComponentProps) => {
@@ -190,17 +191,17 @@ const Album = ({ song }: ComponentProps) => {
       if (e) e.stopPropagation();
       if (e) e.preventDefault();
       if (!user) {
-        return dispatch(uiActions.openLoginModal(song.album.images[0].url));
+        return dispatch(uiActions.openLoginModal(coverOf(song) || ''));
       }
-      navigate(`/album/${song.album.id}`);
+      navigate(`/album/${song.album?.id}`);
     },
-    [user, navigate, song.album.id, song.album.images, dispatch]
+    [user, navigate, song.album?.id, dispatch, song]
   );
 
   return (
     <p className='text-left tablet-hidden' style={{ flex: 5 }}>
-      <Link to={`/album/${song.album.id}`} onClick={onNavigate}>
-        {song.album.name}
+      <Link to={`/album/${song.album?.id}`} onClick={onNavigate}>
+        {song.album?.name}
       </Link>
     </p>
   );
@@ -224,7 +225,7 @@ const AddToLiked = ({
   onLikeRefresh: (id: string) => void;
 }) => {
   const dispatch = useAppDispatch();
-  const currentSong = useAppSelector((state) => state.spotify.state?.track_window.current_track.id);
+  const currentSong = useAppSelector((state) => state.spotify.state?.track_window?.current_track?.id);
 
   return (
     <p
@@ -308,7 +309,7 @@ export const SongView = (props: SongViewProps) => {
   const user = useAppSelector((state) => !!state.auth.user);
   const isPlaying = useAppSelector((state) => !!state.spotify.state?.paused);
   const currentSong = useAppSelector(
-    (state) => state.spotify.state?.track_window.current_track,
+    (state) => state.spotify.state?.track_window?.current_track,
     (a, b) => a?.id === b?.id
   );
 
@@ -320,7 +321,7 @@ export const SongView = (props: SongViewProps) => {
 
   const onClick = useCallback(() => {
     if (!user) {
-      return dispatch(uiActions.openLoginModal(song.album.images[0].url));
+      return dispatch(uiActions.openLoginModal(coverOf(song) || ''));
     }
     if (isCurrent && isPlaying) {
       return playerService.pausePlayback();
@@ -329,7 +330,7 @@ export const SongView = (props: SongViewProps) => {
       return playerService.startPlayback();
     }
     return playerService.startPlayback(context);
-  }, [user, isCurrent, isPlaying, context, dispatch, song.album?.images]);
+  }, [user, isCurrent, isPlaying, context, dispatch, song]);
 
   return (
     <TrackActionsWrapper
