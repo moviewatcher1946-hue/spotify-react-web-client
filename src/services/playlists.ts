@@ -175,9 +175,14 @@ const getRecommendations = async (params: {
 }) => {
   // `/recommendations` was removed (Nov 2024 / Feb 2026) with no public replacement.
   // Repurpose with the user's short-term top tracks so the "recommended" row stays
-  // populated. Seeds are ignored; the response is reshaped to the legacy `{ tracks }`.
+  // populated. The playlist's songs are passed along, so Synx recommends songs not already in it.
   const response = await axios.get<Pagination<Track>>('/me/top/tracks', {
-    params: { limit: params.limit ?? 25, time_range: 'short_term' },
+    params: {
+      limit: params.limit ?? 25,
+      time_range: 'short_term',
+      seed_tracks: params.seed_tracks,
+      seed_artists: params.seed_artists,
+    },
   });
   return { ...response, data: { tracks: response.data.items } };
 };
