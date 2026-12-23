@@ -1,9 +1,9 @@
 // Settings: the Synx connection, your music key, music upload, artist photos, and deleting songs. Opened from the header's Settings button.
 import { useEffect, useRef, useState } from 'react';
 import { Modal } from 'antd';
-import { SYNX, cleanName, clearKey, getKey, listSongs, setKey, uploadSong, type Song } from '../../synx/client';
+import { SYNX, cleanName, clearKey, getKey, getLibrary, listSongs, setKey, uploadSong, type Song } from '../../synx/client';
 import { deleteSongs } from '../../synx/manage';
-import { readPhoto, setArtistImage } from '../../synx/artists';
+import { getArtistImages, readPhoto, setArtistImage } from '../../synx/artists';
 import { resetSynxCache } from '../../synx/spotifyShim';
 
 type UploadItem = {
@@ -43,7 +43,7 @@ export const SettingsModal = () => {
   const [status, setStatus] = useState<{ ok: boolean; text: string } | null>(null);
   const [artist, setArtist] = useState('');
   const [album, setAlbum] = useState('');
-  const [photoArtist, setPhotoArtist] = useState('');
+  const [artistRows, setArtistRows] = useState<{ name: string; image?: string }[]>([]);
   const [items, setItems] = useState<UploadItem[]>([]);
   const [songs, setSongs] = useState<Song[]>([]);
   const [picked, setPicked] = useState<Set<string>>(new Set());
@@ -64,6 +64,7 @@ export const SettingsModal = () => {
       setHasKey(!!getKey());
       setOpen(true);
       void loadSongs();
+      void loadArtistRows();
     };
     window.addEventListener('synx-open-settings', show);
     return () => window.removeEventListener('synx-open-settings', show);
@@ -106,16 +107,28 @@ export const SettingsModal = () => {
     setSongs([]);
   };
 
-  // Saves a photo for the artist typed above, or removes it when no file is picked.
-  const savePhoto = async (file?: File) => {
-    const name = photoArtist.trim();
-    if (!name) {
-      setStatus({ ok: false, text: 'Type the artist name first, exactly as it appears in your library.' });
-      return;
+  // Every artist in your library, with the photo you chose for them (if any).
+  const loadArtistRows = async () => {
+    try {
+      const [lib, images] = await Promise.all([
+        getLibrary(),
+        getArtistImages().catch((): Record<string, string> => ({})),
+      ]);
+      const names = Array.from(new Set(lib.albums.map((al) => al.artist || 'Unknown artist'))).sort((a, b) =>
+        a.localeCompare(b)
+      );
+      setArtistRows(names.map((name) => ({ name, image: images[name] })));
+    } catch {
+      setArtistRows([]);
     }
+  };
+
+  // Sets or removes one artist's photo, from the row you pick it on.
+  const changeArtistPhoto = async (name: string, file?: File) => {
     try {
       const image = file ? await readPhoto(file) : '';
       await setArtistImage(name, image);
+      setArtistRows((rows) => rows.map((r) => (r.name === name ? { ...r, image: image || undefined } : r)));
       resetSynxCache();
       window.dispatchEvent(new Event('synx-library-changed'));
       setStatus({ ok: true, text: file ? `Saved the photo for ${name}.` : `Removed the photo for ${name}.` });
@@ -282,30 +295,38 @@ export const SettingsModal = () => {
 
       <div style={section}>
         <strong>Artist photos</strong>
-        <span style={{ opacity: 0.7 }}>
-          Type the artist's name exactly as it shows in your library, then pick their photo (JPG, PNG or WebP, under 300 KB).
-          The photo is saved to your Synx drive.
-        </span>
-        <input
-          style={input}
-          placeholder='Artist name'
-          value={photoArtist}
-          onChange={(e) => setPhotoArtist(e.target.value)}
-        />
-        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-          <input
-            type='file'
-            accept='image/jpeg,image/png,image/webp'
-            onChange={(e) => {
-              const file = e.target.files?.[0];
-              e.target.value = '';
-              if (file) void savePhoto(file);
-            }}
-          />
-          <button style={button} onClick={() => void savePhoto()}>
-            Remove photo
-          </button>
-        </div>
+        <span style={{ opacity: 0.7 }}>Pick a photo for any artist. It replaces the default cover everywhere in Spotimix.</span>
+        {artistRows.length === 0 ? <span style={{ opacity: 0.7 }}>No artists yet. Upload some music first.</span> : null}
+        <ul style={{ listStyle: 'none', padding: 0, display: 'flex', flexDirection: 'column', gap: 8, maxHeight: 320, overflowY: 'auto' }}>
+          {artistRows.map((ar) => (
+            <li key={ar.name} style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+              {ar.image ? (
+                <img src={ar.image} alt='' style={{ width: 40, height: 40, borderRadius: '50%', objectFit: 'cover' }} />
+              ) : (
+                <div style={{ width: 40, height: 40, borderRadius: '50%', background: '#333' }} />
+              )}
+              <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{ar.name}</span>
+              <label style={{ ...button, cursor: 'pointer' }}>
+                {ar.image ? 'Change photo' : 'Choose photo'}
+                <input
+                  type='file'
+                  accept='image/jpeg,image/png,image/webp'
+                  style={{ display: 'none' }}
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = '';
+                    if (file) void changeArtistPhoto(ar.name, file);
+                  }}
+                />
+              </label>
+              {ar.image ? (
+                <button style={button} onClick={() => void changeArtistPhoto(ar.name)}>
+                  Remove
+                </button>
+              ) : null}
+            </li>
+          ))}
+        </ul>
       </div>
 
       <div style={section}>
