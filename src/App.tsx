@@ -129,6 +129,7 @@ const toSpotifyState = (s: ReturnType<typeof player.getState>) => {
     duration: durationMs,
     shuffle: s.shuffle,
     repeat_mode: s.repeat === 'off' ? 0 : s.repeat === 'track' ? 1 : 2,
+    context: { uri: null, metadata: {} },
     disallows: { skipping_prev: false, skipping_next: false, pausing: false, resuming: false, seeking: false },
     track_window: {
       current_track: {
