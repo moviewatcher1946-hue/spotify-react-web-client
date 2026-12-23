@@ -21,6 +21,9 @@ import { persistor, store, useAppDispatch, useAppSelector } from './store/store'
 // Playback (Synx)
 import * as player from './synx/player';
 
+// Constants
+import { PLAYLIST_DEFAULT_IMAGE } from './constants/spotify';
+
 // Pages
 import SearchContainer from './pages/Search/Container';
 
@@ -122,6 +125,8 @@ const RoutesComponent = memo(() => {
 const toSpotifyState = (s: ReturnType<typeof player.getState>) => {
   if (!s.song) return null;
   const durationMs = Math.round(s.duration * 1000);
+  // Every track needs an image: the player bar reads images[0] and crashes without one.
+  const images = [{ url: s.cover || PLAYLIST_DEFAULT_IMAGE, width: 300, height: 300 }];
   return {
     // The rows read this flag inverted: it is true while a song is playing.
     paused: s.playing,
@@ -138,7 +143,7 @@ const toSpotifyState = (s: ReturnType<typeof player.getState>) => {
         name: s.song.name,
         duration_ms: durationMs,
         explicit: false,
-        album: { id: s.song.id, name: '', images: s.cover ? [{ url: s.cover, width: 300, height: 300 }] : [] },
+        album: { id: s.song.id, name: '', images },
         artists: [{ name: '' }],
       },
     },
