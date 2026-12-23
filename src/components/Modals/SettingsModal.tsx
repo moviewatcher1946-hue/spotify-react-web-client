@@ -1,8 +1,9 @@
-// Settings: the Synx connection, your music key, music upload, and deleting songs. Opened from the header's Settings button.
+// Settings: the Synx connection, your music key, music upload, artist photos, and deleting songs. Opened from the header's Settings button.
 import { useEffect, useRef, useState } from 'react';
 import { Modal } from 'antd';
 import { SYNX, cleanName, clearKey, getKey, listSongs, setKey, uploadSong, type Song } from '../../synx/client';
 import { deleteSongs } from '../../synx/manage';
+import { readPhoto, setArtistImage } from '../../synx/artists';
 import { resetSynxCache } from '../../synx/spotifyShim';
 
 type UploadItem = {
@@ -42,6 +43,7 @@ export const SettingsModal = () => {
   const [status, setStatus] = useState<{ ok: boolean; text: string } | null>(null);
   const [artist, setArtist] = useState('');
   const [album, setAlbum] = useState('');
+  const [photoArtist, setPhotoArtist] = useState('');
   const [items, setItems] = useState<UploadItem[]>([]);
   const [songs, setSongs] = useState<Song[]>([]);
   const [picked, setPicked] = useState<Set<string>>(new Set());
@@ -102,6 +104,24 @@ export const SettingsModal = () => {
     setStatus({ ok: true, text: 'Music key removed.' });
     window.dispatchEvent(new Event('synx-library-changed'));
     setSongs([]);
+  };
+
+  // Saves a photo for the artist typed above, or removes it when no file is picked.
+  const savePhoto = async (file?: File) => {
+    const name = photoArtist.trim();
+    if (!name) {
+      setStatus({ ok: false, text: 'Type the artist name first, exactly as it appears in your library.' });
+      return;
+    }
+    try {
+      const image = file ? await readPhoto(file) : '';
+      await setArtistImage(name, image);
+      resetSynxCache();
+      window.dispatchEvent(new Event('synx-library-changed'));
+      setStatus({ ok: true, text: file ? `Saved the photo for ${name}.` : `Removed the photo for ${name}.` });
+    } catch (e) {
+      setStatus({ ok: false, text: (e as Error).message });
+    }
   };
 
   const setItem = (id: number, patch: Partial<UploadItem>) =>
@@ -258,6 +278,34 @@ export const SettingsModal = () => {
             ))}
           </ul>
         ) : null}
+      </div>
+
+      <div style={section}>
+        <strong>Artist photos</strong>
+        <span style={{ opacity: 0.7 }}>
+          Type the artist's name exactly as it shows in your library, then pick their photo (JPG, PNG or WebP, under 300 KB).
+          The photo is saved to your Synx drive.
+        </span>
+        <input
+          style={input}
+          placeholder='Artist name'
+          value={photoArtist}
+          onChange={(e) => setPhotoArtist(e.target.value)}
+        />
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+          <input
+            type='file'
+            accept='image/jpeg,image/png,image/webp'
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = '';
+              if (file) void savePhoto(file);
+            }}
+          />
+          <button style={button} onClick={() => void savePhoto()}>
+            Remove photo
+          </button>
+        </div>
       </div>
 
       <div style={section}>
