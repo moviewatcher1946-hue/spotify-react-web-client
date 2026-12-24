@@ -28,7 +28,7 @@ export const AppLayout: FC<{ children: ReactElement }> = memo((props) => {
 
   // The key is versioned: sizes saved by an older build are ignored.
   const { defaultLayout, onLayoutChanged } = useDefaultLayout({
-    id: 'persistence-v9',
+    id: 'persistence-v10',
     storage: localStorage,
     panelIds: ['left', 'center', 'right'],
   });
@@ -55,9 +55,9 @@ export const AppLayout: FC<{ children: ReactElement }> = memo((props) => {
       ? { minSize: 85, maxSize: 85, defaultSize: 85 }
       : { minSize: 280, maxSize: pct(28), defaultSize: pct(22) };
 
-  // The queue column can be dragged from nothing up to the full window width.
-  // These must be percentage strings: a plain number is read as pixels, which is why the queue was capped at about 100px.
-  const rightPanelSize = { minSize: pct(0), maxSize: pct(100), defaultSize: pct(26) };
+  // The queue column: starts at Spotify's width (about 18% of the window) and can be dragged from nothing up to the full width.
+  // These must be percentage strings: a plain number is read as pixels.
+  const rightPanelSize = { minSize: pct(0), maxSize: pct(100), defaultSize: pct(18) };
 
   return (
     <>
