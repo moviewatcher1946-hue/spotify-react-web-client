@@ -14,15 +14,8 @@ import { Route, BrowserRouter as Router, Routes, useLocation } from 'react-route
 import { Provider } from 'react-redux';
 import { uiActions } from './store/slices/ui';
 import { authActions } from './store/slices/auth';
-import { spotifyActions } from './store/slices/spotify';
 import { PersistGate } from 'redux-persist/integration/react';
 import { persistor, store, useAppDispatch, useAppSelector } from './store/store';
-
-// Playback (Synx)
-import * as player from './synx/player';
-
-// Constants
-import { PLAYLIST_DEFAULT_IMAGE } from './constants/spotify';
 
 // Pages
 import SearchContainer from './pages/Search/Container';
@@ -120,44 +113,6 @@ const RoutesComponent = memo(() => {
   );
 });
 
-// The song rows, the playing animation and the highlighted track read the playback state in Spotify's shape.
-// This copies the Synx player into that shape each time it changes. Every object the rows read has its id and uri.
-const toSpotifyState = (s: ReturnType<typeof player.getState>) => {
-  if (!s.song) return null;
-  const durationMs = Math.round(s.duration * 1000);
-  // The song's own cover (its embedded picture) is used straight away. The default image only shows
-  // for a song that has no picture at all, never the note while the cover is still loading.
-  const cover = s.song.art || s.cover || PLAYLIST_DEFAULT_IMAGE;
-  const images = [{ url: cover, width: 300, height: 300 }];
-  return {
-    // The rows read this flag inverted: it is true while a song is playing.
-    paused: s.playing,
-    position: Math.round(s.position * 1000),
-    duration: durationMs,
-    shuffle: s.shuffle,
-    repeat_mode: s.repeat === 'off' ? 0 : s.repeat === 'track' ? 1 : 2,
-    context: { uri: null, metadata: {} },
-    disallows: { skipping_prev: false, skipping_next: false, pausing: false, resuming: false, seeking: false },
-    track_window: {
-      current_track: {
-        id: s.song.id,
-        uri: `spotify:track:${s.song.id}`,
-        name: s.song.name,
-        duration_ms: durationMs,
-        explicit: false,
-        album: {
-          id: s.song.id,
-          uri: `spotify:album:${s.song.id}`,
-          name: '',
-          images,
-          artists: [],
-        },
-        artists: [{ id: s.song.id, uri: `spotify:artist:${s.song.id}`, name: '' }],
-      },
-    },
-  };
-};
-
 const RootComponent = () => {
   const dispatch = useAppDispatch();
   const language = useAppSelector((state) => state.language.language);
@@ -166,15 +121,6 @@ const RootComponent = () => {
     document.documentElement.setAttribute('lang', language);
     i18next.changeLanguage(language);
   }, [language]);
-
-  // Keeps the Spotify-shaped playback state in step with the Synx player.
-  useEffect(() => {
-    const push = () => {
-      dispatch(spotifyActions.setState({ state: toSpotifyState(player.getState()) }));
-    };
-    push();
-    return player.subscribe(push);
-  }, [dispatch]);
 
   // The library, your playlists and the profile need a signed-in user. Without a Spotify login, the user comes
   // from Synx: /me is answered by the Synx shim, so this sets the user and the sidebar fills in.
@@ -188,7 +134,7 @@ const RootComponent = () => {
       if ((e.target as HTMLElement | null)?.tagName?.toUpperCase() === 'INPUT') return;
       if (e.key === ' ' || e.code === 'Space') {
         e.preventDefault();
-        void player.toggle();
+        void import('./synx/player').then((player) => player.toggle());
       }
     };
     document.addEventListener('keydown', handleSpaceBar);
