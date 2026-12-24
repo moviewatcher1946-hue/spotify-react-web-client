@@ -26,10 +26,9 @@ export const AppLayout: FC<{ children: ReactElement }> = memo((props) => {
   const [isTablet, setIsTablet] = useState(false);
   const isMobile = useIsMobile();
 
-  // The key is versioned: any panel sizes saved by an older build are ignored, so the right column
-  // gets its normal width instead of a squeezed one saved before it existed.
+  // The key is versioned: sizes saved by an older build are ignored.
   const { defaultLayout, onLayoutChanged } = useDefaultLayout({
-    id: 'persistence-v3',
+    id: 'persistence-v7',
     storage: localStorage,
     panelIds: ['left', 'center', 'right'],
   });
@@ -49,13 +48,15 @@ export const AppLayout: FC<{ children: ReactElement }> = memo((props) => {
     };
   }, [dispatch]);
 
-  // In v4, Panel `style` applies to an inner wrapper — min/max width there no longer
-  // constrains the flex item, so unused outer width shows up as a gap. Use size props instead.
+  // Sizes are percentages of the window width. Panel sizes are set through these props, not through CSS styles.
   const leftPanelSize = isTablet
     ? { minSize: pct(10), maxSize: pct(10), defaultSize: pct(10) }
     : libraryCollapsed
       ? { minSize: 85, maxSize: 85, defaultSize: 85 }
       : { minSize: 280, maxSize: pct(28), defaultSize: pct(22) };
+
+  // The queue column can be dragged between 18% and 45% of the window width, and starts at 26%.
+  const rightPanelSize = { minSize: 18, maxSize: 45, defaultSize: 26 };
 
   return (
     <>
@@ -70,17 +71,16 @@ export const AppLayout: FC<{ children: ReactElement }> = memo((props) => {
         <Row
           wrap
           justify='end'
-          gutter={[8, 8]}
           style={{
             overflow: 'hidden',
             height: 'calc(100vh - 105px)',
           }}
         >
-          <Col span={24}>
+          <Col span={24} style={{ padding: 0 }}>
             <Navbar />
           </Col>
 
-          <Col span={24}>
+          <Col span={24} style={{ padding: 0, minWidth: 0 }}>
             <Group
               orientation='horizontal'
               defaultLayout={defaultLayout}
@@ -99,7 +99,7 @@ export const AppLayout: FC<{ children: ReactElement }> = memo((props) => {
 
               {!isMobile ? <Separator className='resize-handler' /> : null}
 
-              <Panel id='center' style={{ borderRadius: 5 }}>
+              <Panel id='center' minSize={30} style={{ borderRadius: 5 }}>
                 {props.children}
               </Panel>
 
@@ -107,7 +107,7 @@ export const AppLayout: FC<{ children: ReactElement }> = memo((props) => {
 
               {/* The right column is always on desktop, as in Spotify: Now Playing, queue and details. */}
               {!isMobile ? (
-                <Panel id='right' minSize={18} maxSize={32} defaultSize={24} style={{ borderRadius: 5 }}>
+                <Panel id='right' {...rightPanelSize} style={{ borderRadius: 5 }}>
                   <PlayingNow />
                 </Panel>
               ) : null}
