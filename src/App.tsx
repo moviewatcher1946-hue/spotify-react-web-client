@@ -14,6 +14,8 @@ import { Route, BrowserRouter as Router, Routes, useLocation } from 'react-route
 import { Provider } from 'react-redux';
 import { uiActions } from './store/slices/ui';
 import { authActions } from './store/slices/auth';
+import { yourLibraryActions } from './store/slices/yourLibrary';
+import { queueActions } from './store/slices/queue';
 import { PersistGate } from 'redux-persist/integration/react';
 import { persistor, store, useAppDispatch, useAppSelector } from './store/store';
 
@@ -126,6 +128,19 @@ const RootComponent = () => {
   // from Synx: /me is answered by the Synx shim, so this sets the user and the sidebar fills in.
   useEffect(() => {
     dispatch(authActions.fetchUser());
+  }, [dispatch]);
+
+  // Everything updates live: when the library changes (upload, delete, new artist photo, playlist edit),
+  // the sidebar, albums, artists, playlists and the queue reload without a page refresh.
+  useEffect(() => {
+    const refresh = () => {
+      dispatch(yourLibraryActions.fetchMyAlbums());
+      dispatch(yourLibraryActions.fetchMyArtists());
+      dispatch(yourLibraryActions.fetchMyPlaylists());
+      dispatch(queueActions.fetchQueue());
+    };
+    window.addEventListener('synx-library-changed', refresh);
+    return () => window.removeEventListener('synx-library-changed', refresh);
   }, [dispatch]);
 
   // Space bar plays and pauses the song, unless the user is typing in a field.
