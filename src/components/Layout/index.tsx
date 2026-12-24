@@ -27,7 +27,7 @@ export const AppLayout: FC<{ children: ReactElement }> = memo((props) => {
 
   // The key is versioned: sizes saved by an older build are ignored.
   const { defaultLayout, onLayoutChanged } = useDefaultLayout({
-    id: 'persistence-v5',
+    id: 'persistence-v6',
     storage: localStorage,
     panelIds: ['left', 'center', 'right'],
   });
@@ -65,13 +65,17 @@ export const AppLayout: FC<{ children: ReactElement }> = memo((props) => {
       <PlayingNowDrawer />
       <EditPlaylistModal />
 
-      {/* Main Component. A plain full-width container, so nothing can push the panels past the window edge. */}
-      <div className='main-container' style={{ width: '100%', overflow: 'hidden' }}>
-        <div style={{ width: '100%', minWidth: 0 }}>
+      {/* The whole app is one screen tall: navigation at the top, the main area in the middle that takes the
+          remaining height, and the player bar at the bottom. Nothing can push the player bar off-screen. */}
+      <div
+        className='main-container'
+        style={{ height: '100vh', width: '100%', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}
+      >
+        <div style={{ flex: '0 0 auto', width: '100%' }}>
           <Navbar />
         </div>
 
-        <div style={{ width: '100%', minWidth: 0, height: 'calc(100vh - 105px)', overflow: 'hidden' }}>
+        <div style={{ flex: '1 1 auto', minHeight: 0, width: '100%', overflow: 'hidden' }}>
           <Group
             orientation='horizontal'
             defaultLayout={defaultLayout}
@@ -104,11 +108,11 @@ export const AppLayout: FC<{ children: ReactElement }> = memo((props) => {
             ) : null}
           </Group>
         </div>
-      </div>
 
-      <footer>
-        <NowPlayingBar />
-      </footer>
+        <footer style={{ flex: '0 0 auto', width: '100%' }}>
+          <NowPlayingBar />
+        </footer>
+      </div>
     </>
   );
 });
