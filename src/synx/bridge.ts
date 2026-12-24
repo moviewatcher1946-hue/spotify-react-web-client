@@ -1,16 +1,19 @@
 // The only writer of the Spotify-shaped playback state the player's controls read.
 // It copies the Synx player into the store, so the song, play/pause, progress, shuffle, repeat, the like button,
-// the song rows and the bottom bar all follow the Synx player.
+// the song rows and the bottom bar all follow the Synx player. It also reloads the queue whenever the song,
+// the place in the queue, or the shuffle changes, so the queue updates without a page refresh.
 //
 // Convention used across the app: "paused" is true while a song is PLAYING (the song rows and the play button read it that way).
 import { store } from '../store/store';
 import { spotifyActions } from '../store/slices/spotify';
+import { queueActions } from '../store/slices/queue';
 import * as player from './player';
 import { isLiked, songMeta } from './spotifyShim';
 import { PLAYLIST_DEFAULT_IMAGE } from '../constants/spotify';
 
 let lastKey = '';
 let lastSong: string | null = null;
+let lastQueueKey = '';
 
 const push = () => {
   const s = player.getState();
@@ -30,6 +33,14 @@ const push = () => {
   ].join('|');
   if (key === lastKey) return;
   lastKey = key;
+
+  // The queue list (the "Next" songs) depends on the song, its place, the queue and shuffle.
+  // When any of those change, reload it, so it moves as soon as the song changes.
+  const queueKey = [s.song?.id, s.index, s.queue.length, s.shuffle].join('|');
+  if (queueKey !== lastQueueKey) {
+    lastQueueKey = queueKey;
+    store.dispatch(queueActions.fetchQueue());
+  }
 
   if (!s.song) {
     store.dispatch(spotifyActions.setState({ state: null }));
