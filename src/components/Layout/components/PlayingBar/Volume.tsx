@@ -32,14 +32,19 @@ export const VolumeControls = () => {
 
   const muted = volume === 0;
 
+  // The volume is applied while you drag, not only when you let go.
+  const apply = (value: number) => {
+    setVolume(value);
+    playerService.setVolume(Math.round(value * 100)).then();
+  };
+
   return (
     <div className='volume-control-container'>
       <Space style={{ display: 'flex' }}>
         <Tooltip title={muted ? t('Unmute') : t('Mute')}>
           <div
             onClick={() => {
-              playerService.setVolume(muted ? volume : 100).then();
-              setVolume(muted ? volume : 1);
+              apply(muted ? volume || 1 : 0);
             }}
           >
             {getIcon(muted ? 0 : volume)}
@@ -50,13 +55,8 @@ export const VolumeControls = () => {
           <Slider
             isEnabled
             value={muted ? 0 : volume}
-            onChange={(value) => {
-              setVolume(value);
-            }}
-            onChangeEnd={(value) => {
-              setVolume(value);
-              playerService.setVolume(Math.round(value * 100)).then();
-            }}
+            onChange={(value) => apply(value)}
+            onChangeEnd={(value) => apply(value)}
           />
         </div>
       </Space>
