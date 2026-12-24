@@ -32,7 +32,9 @@ const SkipBackButton = memo(() => {
 });
 
 const PlayButton = memo(() => {
-  const isPlaying = useAppSelector((state) => !state.spotify.state?.paused);
+  // The playback state carries "paused" with the meaning the song rows use: true while a song is playing.
+  // So the button shows Pause while that flag is true, and clicking it pauses. Otherwise it shows Play and resumes.
+  const isPlaying = useAppSelector((state) => !!state.spotify.state?.paused);
   const disabled = useAppSelector(
     (state) =>
       !state.spotify.state ||
@@ -50,7 +52,7 @@ const PlayButton = memo(() => {
         }
       }}
     >
-      {!isPlaying ? <Play /> : <Pause />}
+      {isPlaying ? <Pause /> : <Play />}
     </button>
   );
 });
