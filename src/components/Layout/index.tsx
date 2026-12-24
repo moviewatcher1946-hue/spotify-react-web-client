@@ -1,7 +1,6 @@
 import { memo, useEffect, useState, type FC, type ReactElement } from 'react';
 
 // Components
-import { Col, Row } from 'antd';
 import { Navbar } from './components/Navbar';
 import { Library } from './components/Library';
 import { PlayingNow } from './components/NowPlaying';
@@ -28,7 +27,7 @@ export const AppLayout: FC<{ children: ReactElement }> = memo((props) => {
 
   // The key is versioned: sizes saved by an older build are ignored.
   const { defaultLayout, onLayoutChanged } = useDefaultLayout({
-    id: 'persistence-v4',
+    id: 'persistence-v5',
     storage: localStorage,
     panelIds: ['left', 'center', 'right'],
   });
@@ -48,8 +47,7 @@ export const AppLayout: FC<{ children: ReactElement }> = memo((props) => {
     };
   }, [dispatch]);
 
-  // In v4, Panel `style` applies to an inner wrapper — min/max width there no longer
-  // constrains the flex item, so unused outer width shows up as a gap. Use size props instead.
+  // Sizes are percentages of the window width. Panel sizes are set through these props, not through CSS styles.
   const leftPanelSize = isTablet
     ? { minSize: pct(10), maxSize: pct(10), defaultSize: pct(10) }
     : libraryCollapsed
@@ -67,55 +65,45 @@ export const AppLayout: FC<{ children: ReactElement }> = memo((props) => {
       <PlayingNowDrawer />
       <EditPlaylistModal />
 
-      {/* Main Component */}
-      <div className='main-container'>
-        <Row
-          wrap
-          justify='end'
-          gutter={[8, 8]}
-          style={{
-            overflow: 'hidden',
-            height: 'calc(100vh - 105px)',
-          }}
-        >
-          <Col span={24}>
-            <Navbar />
-          </Col>
+      {/* Main Component. A plain full-width container, so nothing can push the panels past the window edge. */}
+      <div className='main-container' style={{ width: '100%', overflow: 'hidden' }}>
+        <div style={{ width: '100%', minWidth: 0 }}>
+          <Navbar />
+        </div>
 
-          <Col span={24}>
-            <Group
-              orientation='horizontal'
-              defaultLayout={defaultLayout}
-              onLayoutChanged={onLayoutChanged}
-              style={{ height: '100%', width: '100%' }}
+        <div style={{ width: '100%', minWidth: 0, height: 'calc(100vh - 105px)', overflow: 'hidden' }}>
+          <Group
+            orientation='horizontal'
+            defaultLayout={defaultLayout}
+            onLayoutChanged={onLayoutChanged}
+            style={{ height: '100%', width: '100%' }}
+          >
+            <Panel
+              id='left'
+              className='mobile-hidden'
+              groupResizeBehavior={libraryCollapsed ? 'preserve-pixel-size' : 'preserve-relative-size'}
+              {...leftPanelSize}
+              style={{ borderRadius: 5 }}
             >
-              <Panel
-                id='left'
-                className='mobile-hidden'
-                groupResizeBehavior={libraryCollapsed ? 'preserve-pixel-size' : 'preserve-relative-size'}
-                {...leftPanelSize}
-                style={{ borderRadius: 5 }}
-              >
-                <Library />
+              <Library />
+            </Panel>
+
+            {!isMobile ? <Separator className='resize-handler' /> : null}
+
+            <Panel id='center' minSize={30} style={{ borderRadius: 5 }}>
+              {props.children}
+            </Panel>
+
+            {!isMobile ? <Separator className='resize-handler' /> : null}
+
+            {/* The right column is always on desktop, as in Spotify: Now Playing, queue and details. */}
+            {!isMobile ? (
+              <Panel id='right' {...rightPanelSize} style={{ borderRadius: 5 }}>
+                <PlayingNow />
               </Panel>
-
-              {!isMobile ? <Separator className='resize-handler' /> : null}
-
-              <Panel id='center' minSize={30} style={{ borderRadius: 5 }}>
-                {props.children}
-              </Panel>
-
-              {!isMobile ? <Separator className='resize-handler' /> : null}
-
-              {/* The right column is always on desktop, as in Spotify: Now Playing, queue and details. */}
-              {!isMobile ? (
-                <Panel id='right' {...rightPanelSize} style={{ borderRadius: 5 }}>
-                  <PlayingNow />
-                </Panel>
-              ) : null}
-            </Group>
-          </Col>
-        </Row>
+            ) : null}
+          </Group>
+        </div>
       </div>
 
       <footer>
