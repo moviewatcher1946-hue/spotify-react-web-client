@@ -3,6 +3,7 @@
 import { coverUrl, playUrl, recordPlay, type Song } from './client';
 
 export type Repeat = 'off' | 'context' | 'track';
+export type Immersive = 'off' | 'wide' | 'immersive';
 
 export type PlayerState = {
   queue: Song[];
@@ -15,10 +16,23 @@ export type PlayerState = {
   volume: number; // 0 to 1
   shuffle: boolean;
   repeat: Repeat;
+  immersive: Immersive;
 };
 
 const audio = new Audio();
 audio.preload = 'metadata'; // fetch only what plays, not the whole song ahead of time
+// The audio must be readable by the sound effects. The Synx play route allows this (see the server).
+audio.crossOrigin = 'anonymous';
+
+const IMMERSIVE_KEY = 'synx_immersive';
+const readImmersive = (): Immersive => {
+  try {
+    const v = localStorage.getItem(IMMERSIVE_KEY);
+    return v === 'wide' || v === 'immersive' ? v : 'off';
+  } catch {
+    return 'off';
+  }
+};
 
 let state: PlayerState = {
   queue: [],
@@ -31,6 +45,7 @@ let state: PlayerState = {
   volume: 1,
   shuffle: false,
   repeat: 'off',
+  immersive: readImmersive(),
 };
 
 // The order songs play in: indexes into the queue. Shuffle changes this, not the queue.
@@ -50,6 +65,93 @@ export const subscribe = (listener: () => void) => {
 };
 export const getState = () => state;
 
+// ---- Immersive sound -------------------------------------------------------------------------
+// The sound goes: player -> stereo widener -> tone shaping (bass and air) -> speakers.
+// The widener mixes the left and right channels so the stereo image spreads wider.
+// Created the first time a song plays, because browsers only allow sound effects after a click.
+type Immersion = {
+  ctx: AudioContext;
+  left: GainNode;
+  right: GainNode;
+  ll: GainNode;
+  rl: GainNode;
+  lr: GainNode;
+  rr: GainNode;
+  bass: BiquadFilterNode;
+  air: BiquadFilterNode;
+};
+let immersion: Immersion | null = null;
+
+const WIDTH: Record<Immersive, number> = { off: 1, wide: 1.6, immersive: 2 };
+const BASS_DB: Record<Immersive, number> = { off: 0, wide: 2, immersive: 3 };
+const AIR_DB: Record<Immersive, number> = { off: 0, wide: 2, immersive: 4 };
+
+const ensureImmersion = (): Immersion | null => {
+  if (immersion) return immersion;
+  try {
+    const ctx = new AudioContext();
+    const source = ctx.createMediaElementSource(audio);
+    const splitter = ctx.createChannelSplitter(2);
+    const merger = ctx.createChannelMerger(2);
+    const ll = ctx.createGain();
+    const rl = ctx.createGain();
+    const lr = ctx.createGain();
+    const rr = ctx.createGain();
+    const bass = ctx.createBiquadFilter();
+    const air = ctx.createBiquadFilter();
+    bass.type = 'lowshelf';
+    bass.frequency.value = 120;
+    air.type = 'highshelf';
+    air.frequency.value = 8000;
+
+    // Left out = a*L + b*R, right out = b*L + a*R. With a=(1+w)/2 and b=(1-w)/2, w>1 spreads the stereo image.
+    source.connect(splitter);
+    splitter.connect(ll, 0);
+    splitter.connect(lr, 0);
+    splitter.connect(rl, 1);
+    splitter.connect(rr, 1);
+    ll.connect(merger, 0, 0);
+    rl.connect(merger, 0, 0);
+    lr.connect(merger, 0, 1);
+    rr.connect(merger, 0, 1);
+    merger.connect(bass);
+    bass.connect(air);
+    air.connect(ctx.destination);
+
+    immersion = { ctx, left: merger as unknown as GainNode, right: merger as unknown as GainNode, ll, rl, lr, rr, bass, air };
+    applyImmersive(state.immersive);
+    return immersion;
+  } catch {
+    return null;
+  }
+};
+
+const applyImmersive = (mode: Immersive) => {
+  if (!immersion) return;
+  const w = WIDTH[mode];
+  const a = (1 + w) / 2;
+  const b = (1 - w) / 2;
+  const t = immersion.ctx.currentTime;
+  immersion.ll.gain.setTargetAtTime(a, t, 0.05);
+  immersion.rr.gain.setTargetAtTime(a, t, 0.05);
+  immersion.rl.gain.setTargetAtTime(b, t, 0.05);
+  immersion.lr.gain.setTargetAtTime(b, t, 0.05);
+  immersion.bass.gain.setTargetAtTime(BASS_DB[mode], t, 0.05);
+  immersion.air.gain.setTargetAtTime(AIR_DB[mode], t, 0.05);
+};
+
+// Turns the immersive sound on, wider, or off. Remembered between visits.
+export function setImmersive(mode: Immersive): void {
+  try {
+    localStorage.setItem(IMMERSIVE_KEY, mode);
+  } catch {
+    /* ignore storage errors */
+  }
+  set({ immersive: mode });
+  if (immersion) applyImmersive(mode);
+}
+
+// ---- Playback --------------------------------------------------------------------------------
 audio.addEventListener('timeupdate', () => set({ position: audio.currentTime }));
 audio.addEventListener('durationchange', () => set({ duration: audio.duration || 0 }));
 audio.addEventListener('play', () => set({ playing: true }));
@@ -83,6 +185,8 @@ const load = async (index: number) => {
 
   audio.src = await playUrl(song.id);
   audio.volume = state.volume;
+  const fx = ensureImmersion();
+  if (fx && fx.ctx.state === 'suspended') await fx.ctx.resume();
   await audio.play();
   recordPlay(song); // "Jump back in" and the top sections read this history
 
@@ -110,8 +214,13 @@ const stepTo = (delta: 1 | -1): number | null => {
 
 export async function toggle(): Promise<void> {
   if (!state.song) return;
-  if (audio.paused) await audio.play();
-  else audio.pause();
+  if (audio.paused) {
+    const fx = ensureImmersion();
+    if (fx && fx.ctx.state === 'suspended') await fx.ctx.resume();
+    await audio.play();
+  } else {
+    audio.pause();
+  }
 }
 
 export async function next(): Promise<void> {
