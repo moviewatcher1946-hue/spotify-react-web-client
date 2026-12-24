@@ -21,12 +21,33 @@ import { PLAYLIST_DEFAULT_IMAGE } from '../../constants/spotify';
 // Interfaces
 import type { FormInstance } from 'antd/lib';
 
-const toBase64 = (file: File): Promise<string> =>
+// Shrinks the photo to at most 512 pixels, as a JPEG. A full-size photo is several megabytes, which is too big to
+// save with the playlists, so the save used to fail for some playlists. A small JPEG always saves.
+const shrinkToJpeg = (file: File): Promise<{ base64: string; type: string }> =>
   new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.readAsDataURL(file);
-    reader.onload = () => resolve(reader.result as string);
-    reader.onerror = reject;
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      const max = 512;
+      const scale = Math.min(1, max / Math.max(img.width, img.height));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(img.width * scale);
+      canvas.height = Math.round(img.height * scale);
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        URL.revokeObjectURL(url);
+        return reject(new Error('Could not read that photo.'));
+      }
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+      URL.revokeObjectURL(url);
+      resolve({ base64: dataUrl.split(',')[1], type: 'image/jpeg' });
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error('Could not read that photo.'));
+    };
+    img.src = url;
   });
 
 // The reason the save failed, as Synx or Spotimix reported it.
@@ -98,12 +119,8 @@ export const EditPlaylistModal = memo(() => {
               setLoading(true);
               const promises = [playlistService.changePlaylistDetails(playlist!.id, values)];
               if (file) {
-                const base64File = await toBase64(file);
-                const contentType = file.type;
-                const fileWithoutPrefix = base64File.split(',')[1];
-                promises.push(
-                  playlistService.changePlaylistImage(playlist!.id, fileWithoutPrefix, contentType)
-                );
+                const small = await shrinkToJpeg(file);
+                promises.push(playlistService.changePlaylistImage(playlist!.id, small.base64, small.type));
               }
               await Promise.all(promises);
               message.success('Playlist updated successfully');
