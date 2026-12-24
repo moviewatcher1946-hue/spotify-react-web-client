@@ -1,0 +1,137 @@
+// Sound settings: stereo mode, a five-band equaliser, and presets you can save and recall.
+// Opened from the device button in the bottom bar (it dispatches 'synx-open-sound').
+import { useEffect, useState } from 'react';
+import { Modal } from 'antd';
+import * as player from '../../synx/player';
+import { EQ_FREQUENCIES, EQ_LABELS, type EqPreset, type Immersive } from '../../synx/player';
+import { useSyncExternalStore } from 'react';
+
+const useSound = () => useSyncExternalStore(player.subscribe, player.getState);
+
+const MODES: { id: Immersive; label: string; hint: string }[] = [
+  { id: 'off', label: 'Off', hint: 'The sound as it is' },
+  { id: 'wide', label: 'Wide', hint: 'The stereo spreads out, with a little more bass and air' },
+  { id: 'immersive', label: 'Immersive', hint: 'The widest sound, with more bass and air' },
+];
+
+const button: React.CSSProperties = {
+  padding: '6px 14px',
+  borderRadius: 4,
+  border: '1px solid #666',
+  background: '#222',
+  color: 'inherit',
+  cursor: 'pointer',
+};
+const section: React.CSSProperties = { display: 'flex', flexDirection: 'column', gap: 10, marginBottom: 22 };
+
+export const SoundModal = () => {
+  const s = useSound();
+  const [open, setOpen] = useState(false);
+  const [presets, setPresets] = useState<EqPreset[]>(player.getPresets());
+  const [name, setName] = useState('');
+
+  useEffect(() => {
+    const show = () => {
+      setPresets(player.getPresets());
+      setOpen(true);
+    };
+    window.addEventListener('synx-open-sound', show);
+    return () => window.removeEventListener('synx-open-sound', show);
+  }, []);
+
+  const savePreset = () => {
+    if (!name.trim()) return;
+    player.savePreset(name, s.equaliser);
+    setPresets(player.getPresets());
+    setName('');
+  };
+
+  const applyPreset = (p: EqPreset) => player.setEqualiser(p.gains);
+
+  const deletePreset = (p: EqPreset) => {
+    player.deletePreset(p.name);
+    setPresets(player.getPresets());
+  };
+
+  return (
+    <Modal open={open} onCancel={() => setOpen(false)} footer={null} title='Sound' width={560}>
+      <div style={section}>
+        <strong>Stereo</strong>
+        <div style={{ display: 'flex', gap: 8 }}>
+          {MODES.map((m) => (
+            <button
+              key={m.id}
+              style={{
+                ...button,
+                background: s.immersive === m.id ? '#fff' : '#222',
+                color: s.immersive === m.id ? '#000' : 'inherit',
+              }}
+              onClick={() => player.setImmersive(m.id)}
+            >
+              {m.label}
+            </button>
+          ))}
+        </div>
+        <span style={{ opacity: 0.7 }}>{MODES.find((m) => m.id === s.immersive)?.hint}</span>
+      </div>
+
+      <div style={section}>
+        <strong>Equaliser</strong>
+        {EQ_FREQUENCIES.map((_, i) => (
+          <label key={i} style={{ display: 'grid', gridTemplateColumns: '80px 1fr 48px', gap: 10, alignItems: 'center' }}>
+            <span>{EQ_LABELS[i]}</span>
+            <input
+              type='range'
+              min={-12}
+              max={12}
+              step={1}
+              value={s.equaliser[i] ?? 0}
+              onChange={(e) => {
+                const next = [...s.equaliser];
+                next[i] = Number(e.target.value);
+                player.setEqualiser(next);
+              }}
+            />
+            <span style={{ textAlign: 'right' }}>{(s.equaliser[i] ?? 0) > 0 ? '+' : ''}{s.equaliser[i] ?? 0} dB</span>
+          </label>
+        ))}
+        <div>
+          <button style={button} onClick={() => player.setEqualiser(EQ_FREQUENCIES.map(() => 0))}>
+            Flat
+          </button>
+        </div>
+      </div>
+
+      <div style={section}>
+        <strong>Presets</strong>
+        <div style={{ display: 'flex', gap: 8 }}>
+          <input
+            placeholder='Name this setting'
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            style={{ flex: 1, padding: '6px 8px', borderRadius: 4, border: '1px solid #444', background: '#181818', color: 'inherit' }}
+          />
+          <button style={button} onClick={savePreset} disabled={!name.trim()}>
+            Save preset
+          </button>
+        </div>
+        {presets.length === 0 ? (
+          <span style={{ opacity: 0.7 }}>No presets yet. Adjust the equaliser, name it, and save.</span>
+        ) : (
+          presets.map((p) => (
+            <div key={p.name} style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+              <button style={{ ...button, flex: 1, textAlign: 'left' }} onClick={() => applyPreset(p)}>
+                {p.name}
+              </button>
+              <button style={button} onClick={() => deletePreset(p)}>
+                Delete
+              </button>
+            </div>
+          ))
+        )}
+      </div>
+    </Modal>
+  );
+};
+
+export default SoundModal;
