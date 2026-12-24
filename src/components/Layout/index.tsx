@@ -1,4 +1,5 @@
 import { memo, useEffect, useState, type FC, type ReactElement } from 'react';
+import { useSelector } from 'react-redux';
 
 // Components
 import { Col, Row } from 'antd';
@@ -14,7 +15,7 @@ import { Group, Panel, Separator, useDefaultLayout } from 'react-resizable-panel
 
 // Redux
 import { useAppDispatch, useAppSelector } from '../../store/store';
-import { getLibraryCollapsed, uiActions } from '../../store/slices/ui';
+import { getLibraryCollapsed, isRightLayoutOpen, uiActions } from '../../store/slices/ui';
 import useIsMobile from '../../utils/isMobile';
 
 const pct = (value: number) => `${value}%`;
@@ -22,15 +23,17 @@ const pct = (value: number) => `${value}%`;
 export const AppLayout: FC<{ children: ReactElement }> = memo((props) => {
   const dispatch = useAppDispatch();
   const libraryCollapsed = useAppSelector(getLibraryCollapsed);
+  const rightOpen = useSelector(isRightLayoutOpen);
 
   const [isTablet, setIsTablet] = useState(false);
   const isMobile = useIsMobile();
 
-  // The key is versioned: sizes saved by an older build are ignored.
+  // The layout key changes with the queue state, so each state keeps its own saved sizes.
+  const showRight = rightOpen && !isMobile;
   const { defaultLayout, onLayoutChanged } = useDefaultLayout({
-    id: 'persistence-v10',
+    id: showRight ? 'persistence-v11-queue' : 'persistence-v11-full',
     storage: localStorage,
-    panelIds: ['left', 'center', 'right'],
+    panelIds: showRight ? ['left', 'center', 'right'] : ['left', 'center'],
   });
 
   useEffect(() => {
@@ -55,9 +58,8 @@ export const AppLayout: FC<{ children: ReactElement }> = memo((props) => {
       ? { minSize: 85, maxSize: 85, defaultSize: 85 }
       : { minSize: 280, maxSize: pct(28), defaultSize: pct(22) };
 
-  // The queue column: starts at Spotify's width (about 18% of the window) and can be dragged from nothing up to the full width.
-  // These must be percentage strings: a plain number is read as pixels.
-  const rightPanelSize = { minSize: pct(0), maxSize: pct(100), defaultSize: pct(18) };
+  // The queue column is locked at Spotify's width: 18% of the window. It cannot be dragged.
+  const rightPanelSize = { minSize: pct(18), maxSize: pct(18), defaultSize: pct(18) };
 
   return (
     <>
@@ -83,6 +85,7 @@ export const AppLayout: FC<{ children: ReactElement }> = memo((props) => {
 
           <Col span={24} style={{ padding: 0, minWidth: 0 }}>
             <Group
+              key={showRight ? 'with-queue' : 'full'}
               orientation='horizontal'
               defaultLayout={defaultLayout}
               onLayoutChanged={onLayoutChanged}
@@ -104,10 +107,9 @@ export const AppLayout: FC<{ children: ReactElement }> = memo((props) => {
                 {props.children}
               </Panel>
 
-              {!isMobile ? <Separator className='resize-handler' /> : null}
-
-              {/* The right column is always on desktop, as in Spotify: Now Playing, queue and details. */}
-              {!isMobile ? (
+              {/* The queue column: fixed at 18%, shown only while the queue (or details, or devices) is open.
+                  No divider is drawn in front of it, so it cannot be dragged. */}
+              {showRight ? (
                 <Panel id='right' {...rightPanelSize} style={{ borderRadius: 5 }}>
                   <PlayingNow />
                 </Panel>
