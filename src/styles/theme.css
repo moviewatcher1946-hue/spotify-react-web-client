@@ -53,3 +53,14 @@ textarea::placeholder {
 .resize-handler:active::after {
   background: #626262;
 }
+
+/* The panels must be able to shrink. Without this, the main area keeps a minimum width from its content,
+   so dragging the queue divider to make the queue bigger is blocked. */
+[data-panel],
+[data-panel] > *,
+.main-container,
+.Main-section,
+.main-container > *,
+.Main-section > * {
+  min-width: 0 !important;
+}
