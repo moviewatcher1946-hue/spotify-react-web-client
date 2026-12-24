@@ -213,12 +213,58 @@ const page = (items: any[], params: any = {}) => {
 const ok = (data: any = null, status = 200): Out => ({ status, data });
 const notFound = (message: string): Out => ({ status: 404, data: { error: { status: 404, message } } });
 
+// The playback controls: play, pause, next, previous, shuffle, repeat, seek, volume.
+// They act on the Synx player directly, so they answer at once. They do NOT wait for the library to load,
+// which can take a long time and would otherwise hold every button press.
+const playbackControl = async (path: string, params: any, body: any): Promise<Out | null> => {
+  if (!path.startsWith('/me/player/')) return null;
+  if (path === '/me/player/shuffle') {
+    player.setShuffle(String(params.state) === 'true');
+    return ok(null, 204);
+  }
+  if (path === '/me/player/repeat') {
+    const mode = String(params.state);
+    player.setRepeat(mode === 'track' ? 'track' : mode === 'context' ? 'context' : 'off');
+    return ok(null, 204);
+  }
+  if (path === '/me/player/next') {
+    await player.next();
+    return ok(null, 204);
+  }
+  if (path === '/me/player/previous') {
+    await player.prev();
+    return ok(null, 204);
+  }
+  if (path === '/me/player/pause') {
+    if (player.getState().playing) await player.toggle();
+    return ok(null, 204);
+  }
+  if (path === '/me/player/seek') {
+    player.seek(Number(params.position_ms || 0) / 1000);
+    return ok(null, 204);
+  }
+  if (path === '/me/player/volume') {
+    player.setVolume(Number(params.volume_percent || 0) / 100);
+    return ok(null, 204);
+  }
+  // Play with no track list: resume the current song.
+  if (path === '/me/player/play' && !Array.isArray(body.uris) && typeof body.context_uri !== 'string') {
+    if (!player.getState().playing && player.getState().song) await player.toggle();
+    return ok(null, 204);
+  }
+  return null;
+};
+
 export async function handle(config: any): Promise<Out> {
   const method = String(config.method || 'get').toLowerCase();
   const path = String(config.url || '').split('?')[0];
   const params: any = config.params || {};
   const raw = config.data;
   const body: any = typeof raw === 'string' ? safeJson(raw) : raw || {};
+
+  // Playback controls answer first, before the library is loaded.
+  const control = await playbackControl(path, params, body);
+  if (control) return control;
 
   const c: Cache = await load().catch(() => empty());
   const { byId, albumOf } = indexOf(c);
@@ -252,11 +298,6 @@ export async function handle(config: any): Promise<Out> {
 
   // Starts playback from Spotify-style play requests: uris, or a context (album, playlist, artist).
   const playFrom = async (b: any): Promise<Out> => {
-    // A play request with no track list resumes the current song.
-    if (!Array.isArray(b.uris) && typeof b.context_uri !== 'string') {
-      if (!player.getState().playing && player.getState().song) await player.toggle();
-      return ok(null, 204);
-    }
     let ids: string[] = [];
     if (Array.isArray(b.uris)) {
       ids = b.uris.map((u: string) => idOf(u));
@@ -411,7 +452,7 @@ export async function handle(config: any): Promise<Out> {
     });
   }
 
-  // Player: devices, queue, play, shuffle, repeat, and the transport controls
+  // Player: devices, queue, and playing a context
   if (path === '/me/player' && method === 'get') return { status: 204, data: '' };
   if (path === '/me/player/devices') {
     return ok({
@@ -436,27 +477,7 @@ export async function handle(config: any): Promise<Out> {
       queue: tracksOf(player.upcoming().map((x) => x.id)),
     });
   }
-  if (path === '/me/player/shuffle') {
-    player.setShuffle(String(params.state) === 'true');
-    return ok(null, 204);
-  }
-  if (path === '/me/player/repeat') {
-    const mode = String(params.state);
-    player.setRepeat(mode === 'track' ? 'track' : mode === 'context' ? 'context' : 'off');
-    return ok(null, 204);
-  }
   if (path === '/me/player/play') return playFrom(body);
-  if (path.startsWith('/me/player/')) {
-    const action = path.slice('/me/player/'.length);
-    const playing = player.getState().playing;
-    if (action === 'next') await player.next();
-    else if (action === 'previous') await player.prev();
-    else if (action === 'pause' && playing) await player.toggle();
-    else if (action === 'play' && !playing) await player.toggle();
-    else if (action === 'seek') player.seek(Number(params.position_ms || 0) / 1000);
-    else if (action === 'volume') player.setVolume(Number(params.volume_percent || 0) / 100);
-    return ok(null, 204);
-  }
 
   // Anything else: an empty answer, so the screen just shows nothing
   if (method === 'get') return ok(page([], params));
