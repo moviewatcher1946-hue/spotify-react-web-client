@@ -113,25 +113,18 @@ const ExpandButton = () => {
   );
 };
 
+// The device button now opens the sound settings: stereo mode, the equaliser, and saved presets.
 const DeviceButton = () => {
-  const dispatch = useAppDispatch();
   const { t } = useTranslation(['playingBar']);
-  const isDeviceOpen = useAppSelector((state) => !state.ui.devicesCollapsed);
-
   const currentDevice = useAppSelector((state) => state.spotify.activeDeviceType);
 
   return (
-    <Tooltip title={t('Connect to a device')}>
+    <Tooltip title={t('Sound settings')}>
       <button
-        onClick={() => dispatch(uiActions.toggleDevices())}
-        className={isDeviceOpen ? 'active-icon-button' : ''}
-        style={{ marginTop: 4, cursor: isDeviceOpen ? 'pointer' : 'not-allowed' }}
+        onClick={() => window.dispatchEvent(new Event('synx-open-sound'))}
+        style={{ marginTop: 4, cursor: 'pointer' }}
       >
-        {currentDevice === 'Smartphone' ? (
-          <PhoneIcon active={isDeviceOpen} />
-        ) : (
-          <DeviceIcon active={isDeviceOpen} />
-        )}
+        {currentDevice === 'Smartphone' ? <PhoneIcon active={false} /> : <DeviceIcon active={false} />}
       </button>
     </Tooltip>
   );
