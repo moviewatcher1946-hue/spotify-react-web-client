@@ -5,6 +5,12 @@ import { coverUrl, playUrl, recordPlay, type Song } from './client';
 export type Repeat = 'off' | 'context' | 'track';
 export type Immersive = 'off' | 'wide' | 'immersive';
 
+// The equaliser has five bands. Each gain is in decibels, from -12 to +12.
+export const EQ_FREQUENCIES = [60, 230, 910, 3600, 14000];
+export const EQ_LABELS = ['60 Hz', '230 Hz', '910 Hz', '3.6 kHz', '14 kHz'];
+export type Equaliser = number[];
+export type EqPreset = { name: string; gains: Equaliser };
+
 export type PlayerState = {
   queue: Song[];
   index: number;
@@ -17,6 +23,7 @@ export type PlayerState = {
   shuffle: boolean;
   repeat: Repeat;
   immersive: Immersive;
+  equaliser: Equaliser;
 };
 
 const audio = new Audio();
@@ -25,6 +32,9 @@ audio.preload = 'metadata'; // fetch only what plays, not the whole song ahead o
 audio.crossOrigin = 'anonymous';
 
 const IMMERSIVE_KEY = 'synx_immersive';
+const EQ_KEY = 'synx_eq';
+const PRESETS_KEY = 'synx_eq_presets';
+
 const readImmersive = (): Immersive => {
   try {
     const v = localStorage.getItem(IMMERSIVE_KEY);
@@ -32,6 +42,16 @@ const readImmersive = (): Immersive => {
   } catch {
     return 'off';
   }
+};
+
+const readEq = (): Equaliser => {
+  try {
+    const v = JSON.parse(localStorage.getItem(EQ_KEY) || 'null');
+    if (Array.isArray(v) && v.length === EQ_FREQUENCIES.length) return v.map((g) => Number(g) || 0);
+  } catch {
+    /* fall through */
+  }
+  return EQ_FREQUENCIES.map(() => 0);
 };
 
 // The last song, its place in the queue, and the queue itself, remembered between visits.
@@ -66,6 +86,7 @@ let state: PlayerState = {
   shuffle: last?.shuffle ?? false,
   repeat: last?.repeat ?? 'off',
   immersive: readImmersive(),
+  equaliser: readEq(),
 };
 
 // The order songs play in: indexes into the queue. Shuffle changes this, not the queue.
@@ -107,11 +128,10 @@ const saveLast = (force = false) => {
   }
 };
 
-// ---- Immersive sound -------------------------------------------------------------------------
-// The sound goes: player -> stereo widener -> tone shaping (bass and air) -> speakers.
-// The widener mixes the left and right channels so the stereo image spreads wider.
+// ---- Sound: stereo, equaliser, tone -----------------------------------------------------------
+// The sound goes: player -> stereo widener -> bass and air -> five equaliser bands -> speakers.
 // Created the first time a song plays, because browsers only allow sound effects after a click.
-type Immersion = {
+type Sound = {
   ctx: AudioContext;
   ll: GainNode;
   rl: GainNode;
@@ -119,15 +139,16 @@ type Immersion = {
   rr: GainNode;
   bass: BiquadFilterNode;
   air: BiquadFilterNode;
+  bands: BiquadFilterNode[];
 };
-let immersion: Immersion | null = null;
+let sound: Sound | null = null;
 
 const WIDTH: Record<Immersive, number> = { off: 1, wide: 1.6, immersive: 2 };
 const BASS_DB: Record<Immersive, number> = { off: 0, wide: 2, immersive: 3 };
 const AIR_DB: Record<Immersive, number> = { off: 0, wide: 2, immersive: 4 };
 
-const ensureImmersion = (): Immersion | null => {
-  if (immersion) return immersion;
+const ensureSound = (): Sound | null => {
+  if (sound) return sound;
   try {
     const ctx = new AudioContext();
     const source = ctx.createMediaElementSource(audio);
@@ -143,6 +164,13 @@ const ensureImmersion = (): Immersion | null => {
     bass.frequency.value = 120;
     air.type = 'highshelf';
     air.frequency.value = 8000;
+    const bands = EQ_FREQUENCIES.map((f) => {
+      const b = ctx.createBiquadFilter();
+      b.type = 'peaking';
+      b.frequency.value = f;
+      b.Q.value = 1;
+      return b;
+    });
 
     // Left out = a*L + b*R, right out = b*L + a*R. With a=(1+w)/2 and b=(1-w)/2, w>1 spreads the stereo image.
     source.connect(splitter);
@@ -156,31 +184,38 @@ const ensureImmersion = (): Immersion | null => {
     rr.connect(merger, 0, 1);
     merger.connect(bass);
     bass.connect(air);
-    air.connect(ctx.destination);
+    let node: AudioNode = air;
+    for (const b of bands) {
+      node.connect(b);
+      node = b;
+    }
+    node.connect(ctx.destination);
 
-    immersion = { ctx, ll, rl, lr, rr, bass, air };
-    applyImmersive(state.immersive);
-    return immersion;
+    sound = { ctx, ll, rl, lr, rr, bass, air, bands };
+    applySound();
+    return sound;
   } catch {
     return null;
   }
 };
 
-const applyImmersive = (mode: Immersive) => {
-  if (!immersion) return;
+const applySound = () => {
+  if (!sound) return;
+  const mode = state.immersive;
   const w = WIDTH[mode];
   const a = (1 + w) / 2;
   const b = (1 - w) / 2;
-  const t = immersion.ctx.currentTime;
-  immersion.ll.gain.setTargetAtTime(a, t, 0.05);
-  immersion.rr.gain.setTargetAtTime(a, t, 0.05);
-  immersion.rl.gain.setTargetAtTime(b, t, 0.05);
-  immersion.lr.gain.setTargetAtTime(b, t, 0.05);
-  immersion.bass.gain.setTargetAtTime(BASS_DB[mode], t, 0.05);
-  immersion.air.gain.setTargetAtTime(AIR_DB[mode], t, 0.05);
+  const t = sound.ctx.currentTime;
+  sound.ll.gain.setTargetAtTime(a, t, 0.05);
+  sound.rr.gain.setTargetAtTime(a, t, 0.05);
+  sound.rl.gain.setTargetAtTime(b, t, 0.05);
+  sound.lr.gain.setTargetAtTime(b, t, 0.05);
+  sound.bass.gain.setTargetAtTime(BASS_DB[mode], t, 0.05);
+  sound.air.gain.setTargetAtTime(AIR_DB[mode], t, 0.05);
+  sound.bands.forEach((band, i) => band.gain.setTargetAtTime(state.equaliser[i] ?? 0, t, 0.05));
 };
 
-// Turns the immersive sound on, wider, or off. Remembered between visits.
+// The stereo mode: off, wide, or immersive. Remembered between visits.
 export function setImmersive(mode: Immersive): void {
   try {
     localStorage.setItem(IMMERSIVE_KEY, mode);
@@ -188,7 +223,48 @@ export function setImmersive(mode: Immersive): void {
     /* ignore storage errors */
   }
   set({ immersive: mode });
-  if (immersion) applyImmersive(mode);
+  applySound();
+}
+
+// The five equaliser bands, in decibels. Remembered between visits.
+export function setEqualiser(gains: Equaliser): void {
+  const clean = EQ_FREQUENCIES.map((_, i) => Math.max(-12, Math.min(12, Number(gains[i]) || 0)));
+  try {
+    localStorage.setItem(EQ_KEY, JSON.stringify(clean));
+  } catch {
+    /* ignore storage errors */
+  }
+  set({ equaliser: clean });
+  applySound();
+}
+
+// Saved equaliser presets, by name.
+export function getPresets(): EqPreset[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(PRESETS_KEY) || '[]');
+    return Array.isArray(v) ? (v as EqPreset[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function savePreset(name: string, gains: Equaliser): void {
+  const clean = name.trim().slice(0, 40);
+  if (!clean) return;
+  const others = getPresets().filter((p) => p.name !== clean);
+  try {
+    localStorage.setItem(PRESETS_KEY, JSON.stringify([...others, { name: clean, gains }]));
+  } catch {
+    /* ignore storage errors */
+  }
+}
+
+export function deletePreset(name: string): void {
+  try {
+    localStorage.setItem(PRESETS_KEY, JSON.stringify(getPresets().filter((p) => p.name !== name)));
+  } catch {
+    /* ignore storage errors */
+  }
 }
 
 // ---- Playback --------------------------------------------------------------------------------
@@ -242,7 +318,7 @@ const load = async (index: number) => {
 
   audio.src = await playUrl(song.id);
   audio.volume = state.volume;
-  const fx = ensureImmersion();
+  const fx = ensureSound();
   if (fx && fx.ctx.state === 'suspended') await fx.ctx.resume();
   await audio.play();
   recordPlay(song); // "Jump back in" and the top sections read this history
@@ -276,7 +352,7 @@ const resumeRemembered = async (): Promise<void> => {
   if (!song) return;
   audio.src = await playUrl(song.id);
   audio.volume = state.volume;
-  const fx = ensureImmersion();
+  const fx = ensureSound();
   if (fx && fx.ctx.state === 'suspended') await fx.ctx.resume();
   await audio.play();
   coverUrl(song.id).then((cover) => {
@@ -291,7 +367,7 @@ export async function toggle(): Promise<void> {
     return;
   }
   if (audio.paused) {
-    const fx = ensureImmersion();
+    const fx = ensureSound();
     if (fx && fx.ctx.state === 'suspended') await fx.ctx.resume();
     await audio.play();
   } else {
