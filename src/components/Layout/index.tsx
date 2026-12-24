@@ -56,7 +56,6 @@ export const AppLayout: FC<{ children: ReactElement }> = memo((props) => {
       : { minSize: 280, maxSize: pct(28), defaultSize: pct(22) };
 
   // The queue column has no limits: it can be dragged as wide or as narrow as you want.
-  // The centre keeps a minimum so it never disappears.
   const rightPanelSize = { minSize: 0, maxSize: 100, defaultSize: 26 };
 
   return (
@@ -100,7 +99,7 @@ export const AppLayout: FC<{ children: ReactElement }> = memo((props) => {
 
               {!isMobile ? <Separator className='resize-handler' /> : null}
 
-              <Panel id='center' minSize={30} style={{ borderRadius: 5 }}>
+              <Panel id='center' minSize={0} style={{ borderRadius: 5 }}>
                 {props.children}
               </Panel>
 
