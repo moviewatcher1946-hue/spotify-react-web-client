@@ -28,7 +28,7 @@ export const AppLayout: FC<{ children: ReactElement }> = memo((props) => {
 
   // The key is versioned: sizes saved by an older build are ignored.
   const { defaultLayout, onLayoutChanged } = useDefaultLayout({
-    id: 'persistence-v7',
+    id: 'persistence-v8',
     storage: localStorage,
     panelIds: ['left', 'center', 'right'],
   });
@@ -55,8 +55,9 @@ export const AppLayout: FC<{ children: ReactElement }> = memo((props) => {
       ? { minSize: 85, maxSize: 85, defaultSize: 85 }
       : { minSize: 280, maxSize: pct(28), defaultSize: pct(22) };
 
-  // The queue column can be dragged between 18% and 45% of the window width, and starts at 26%.
-  const rightPanelSize = { minSize: 18, maxSize: 45, defaultSize: 26 };
+  // The queue column has no limits: it can be dragged as wide or as narrow as you want.
+  // The centre keeps a minimum so it never disappears.
+  const rightPanelSize = { minSize: 0, maxSize: 100, defaultSize: 26 };
 
   return (
     <>
