@@ -1,9 +1,13 @@
-// Copies Synx playback into the Spotify-shaped store that the original player controls read.
-// So the song, the play/pause and progress, shuffle, repeat and the like button all follow the Synx player.
+// The only writer of the Spotify-shaped playback state the player's controls read.
+// It copies the Synx player into the store, so the song, play/pause, progress, shuffle, repeat, the like button,
+// the song rows and the bottom bar all follow the Synx player.
+//
+// Convention used across the app: "paused" is true while a song is PLAYING (the song rows and the play button read it that way).
 import { store } from '../store/store';
 import { spotifyActions } from '../store/slices/spotify';
 import * as player from './player';
 import { isLiked, songMeta } from './spotifyShim';
+import { PLAYLIST_DEFAULT_IMAGE } from '../constants/spotify';
 
 let lastKey = '';
 let lastSong: string | null = null;
@@ -12,7 +16,18 @@ const push = () => {
   const s = player.getState();
   const meta = s.song ? songMeta(s.song.id) : null;
   // Only dispatch when something visible changed (position counts in whole seconds).
-  const key = [s.song?.id, s.playing, Math.floor(s.position), Math.floor(s.duration), s.index, s.cover, meta?.id, s.queue.length, s.shuffle, s.repeat].join('|');
+  const key = [
+    s.song?.id,
+    s.playing,
+    Math.floor(s.position),
+    Math.floor(s.duration),
+    s.index,
+    s.cover,
+    meta?.id,
+    s.queue.length,
+    s.shuffle,
+    s.repeat,
+  ].join('|');
   if (key === lastKey) return;
   lastKey = key;
 
@@ -23,13 +38,16 @@ const push = () => {
 
   const artist = meta?.artist || 'Unknown artist';
   const artistRef = { id: encodeURIComponent(artist), name: artist, uri: '', type: 'artist', external_urls: {}, href: '' };
-  const cover = s.cover || meta?.songs[0]?.art || '';
+  // The song's own picture first (the same link the other screens use), then the cover, then the album's
+  // picture, then the default. The bar never shows an empty image.
+  const cover = s.song.art || s.cover || meta?.songs[0]?.art || PLAYLIST_DEFAULT_IMAGE;
   const duration = Math.round(s.duration * 1000);
 
   store.dispatch(
     spotifyActions.setState({
       state: {
-        paused: !s.playing,
+        // true while a song is playing (see the convention above)
+        paused: s.playing,
         position: Math.round(s.position * 1000),
         duration,
         shuffle: s.shuffle,
