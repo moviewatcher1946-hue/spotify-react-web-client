@@ -34,17 +34,37 @@ const readImmersive = (): Immersive => {
   }
 };
 
+// The last song, its place in the queue, and the queue itself, remembered between visits.
+const LAST_KEY = 'synx_last';
+type Saved = {
+  song: Song;
+  index: number;
+  queue: Song[];
+  position: number;
+  shuffle: boolean;
+  repeat: Repeat;
+};
+const readLast = (): Saved | null => {
+  try {
+    const v = localStorage.getItem(LAST_KEY);
+    return v ? (JSON.parse(v) as Saved) : null;
+  } catch {
+    return null;
+  }
+};
+const last = readLast();
+
 let state: PlayerState = {
-  queue: [],
-  index: -1,
-  song: null,
+  queue: last?.queue ?? [],
+  index: last?.index ?? -1,
+  song: last?.song ?? null,
   cover: null,
   playing: false,
-  position: 0,
+  position: last?.position ?? 0,
   duration: 0,
   volume: 1,
-  shuffle: false,
-  repeat: 'off',
+  shuffle: last?.shuffle ?? false,
+  repeat: last?.repeat ?? 'off',
   immersive: readImmersive(),
 };
 
@@ -65,14 +85,34 @@ export const subscribe = (listener: () => void) => {
 };
 export const getState = () => state;
 
+// Saves where you are, so the next visit can pick it up. Called as the song plays, and when it changes.
+let lastSaveAt = 0;
+const saveLast = (force = false) => {
+  if (!state.song) return;
+  const now = Date.now();
+  if (!force && now - lastSaveAt < 5000) return;
+  lastSaveAt = now;
+  const saved: Saved = {
+    song: state.song,
+    index: state.index,
+    queue: state.queue.slice(0, 300),
+    position: audio.currentTime || state.position,
+    shuffle: state.shuffle,
+    repeat: state.repeat,
+  };
+  try {
+    localStorage.setItem(LAST_KEY, JSON.stringify(saved));
+  } catch {
+    /* ignore storage errors */
+  }
+};
+
 // ---- Immersive sound -------------------------------------------------------------------------
 // The sound goes: player -> stereo widener -> tone shaping (bass and air) -> speakers.
 // The widener mixes the left and right channels so the stereo image spreads wider.
 // Created the first time a song plays, because browsers only allow sound effects after a click.
 type Immersion = {
   ctx: AudioContext;
-  left: GainNode;
-  right: GainNode;
   ll: GainNode;
   rl: GainNode;
   lr: GainNode;
@@ -118,7 +158,7 @@ const ensureImmersion = (): Immersion | null => {
     bass.connect(air);
     air.connect(ctx.destination);
 
-    immersion = { ctx, left: merger as unknown as GainNode, right: merger as unknown as GainNode, ll, rl, lr, rr, bass, air };
+    immersion = { ctx, ll, rl, lr, rr, bass, air };
     applyImmersive(state.immersive);
     return immersion;
   } catch {
@@ -152,10 +192,25 @@ export function setImmersive(mode: Immersive): void {
 }
 
 // ---- Playback --------------------------------------------------------------------------------
-audio.addEventListener('timeupdate', () => set({ position: audio.currentTime }));
+// A remembered song waits for the first press of play, then starts at the place it was left.
+let pendingSeek: number | null = last ? last.position : null;
+
+audio.addEventListener('loadedmetadata', () => {
+  if (pendingSeek !== null && pendingSeek > 0 && pendingSeek < audio.duration) {
+    audio.currentTime = pendingSeek;
+  }
+  pendingSeek = null;
+});
+audio.addEventListener('timeupdate', () => {
+  set({ position: audio.currentTime });
+  saveLast();
+});
 audio.addEventListener('durationchange', () => set({ duration: audio.duration || 0 }));
 audio.addEventListener('play', () => set({ playing: true }));
-audio.addEventListener('pause', () => set({ playing: false }));
+audio.addEventListener('pause', () => {
+  set({ playing: false });
+  saveLast(true);
+});
 audio.addEventListener('ended', () => {
   if (state.repeat === 'track') {
     audio.currentTime = 0;
@@ -177,6 +232,8 @@ const shuffled = (n: number, first: number): number[] => {
 const orderFor = (n: number, index: number, shuffle: boolean): number[] =>
   shuffle && index >= 0 ? shuffled(n, index) : Array.from({ length: n }, (_, i) => i);
 
+order = state.queue.length && state.index >= 0 ? orderFor(state.queue.length, state.index, state.shuffle) : [];
+
 // Loads and plays queue[index], keeping the current play order.
 const load = async (index: number) => {
   const song = state.queue[index];
@@ -189,6 +246,7 @@ const load = async (index: number) => {
   if (fx && fx.ctx.state === 'suspended') await fx.ctx.resume();
   await audio.play();
   recordPlay(song); // "Jump back in" and the top sections read this history
+  saveLast(true);
 
   coverUrl(song.id).then((cover) => {
     if (state.song?.id === song.id) set({ cover });
@@ -212,8 +270,26 @@ const stepTo = (delta: 1 | -1): number | null => {
   return null;
 };
 
+// After a visit, the remembered song has no audio loaded yet. Pressing play loads it and starts at its place.
+const resumeRemembered = async (): Promise<void> => {
+  const song = state.song;
+  if (!song) return;
+  audio.src = await playUrl(song.id);
+  audio.volume = state.volume;
+  const fx = ensureImmersion();
+  if (fx && fx.ctx.state === 'suspended') await fx.ctx.resume();
+  await audio.play();
+  coverUrl(song.id).then((cover) => {
+    if (state.song?.id === song.id) set({ cover });
+  });
+};
+
 export async function toggle(): Promise<void> {
   if (!state.song) return;
+  if (!audio.src) {
+    await resumeRemembered();
+    return;
+  }
   if (audio.paused) {
     const fx = ensureImmersion();
     if (fx && fx.ctx.state === 'suspended') await fx.ctx.resume();
@@ -249,6 +325,7 @@ export async function prev(): Promise<void> {
 
 export function seek(seconds: number): void {
   audio.currentTime = seconds;
+  saveLast(true);
 }
 
 export function setVolume(volume: number): void {
