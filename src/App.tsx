@@ -125,8 +125,10 @@ const RoutesComponent = memo(() => {
 const toSpotifyState = (s: ReturnType<typeof player.getState>) => {
   if (!s.song) return null;
   const durationMs = Math.round(s.duration * 1000);
-  // Every track needs an image: the player bar reads images[0] and crashes without one.
-  const images = [{ url: s.cover || PLAYLIST_DEFAULT_IMAGE, width: 300, height: 300 }];
+  // The song's own cover (its embedded picture) is used straight away. The default image only shows
+  // for a song that has no picture at all, never the note while the cover is still loading.
+  const cover = s.song.art || s.cover || PLAYLIST_DEFAULT_IMAGE;
+  const images = [{ url: cover, width: 300, height: 300 }];
   return {
     // The rows read this flag inverted: it is true while a song is playing.
     paused: s.playing,
