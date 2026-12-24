@@ -7,6 +7,7 @@ import NowPlayingBarMobile from './mobilePlayer';
 import { MobileMenu } from './mobileMenu';
 import { SynxKeyModal } from '../../../Modals/SynxKeyModal';
 import { SettingsModal } from '../../../Modals/SettingsModal';
+import { SoundModal } from '../../../Modals/SoundModal';
 import { LibraryModal } from '../../../Modals/LibraryModal';
 import { SongsModal } from '../../../Modals/SongsModal';
 
@@ -28,6 +29,7 @@ const NowPlayingBar = () => {
     <>
       <SynxKeyModal open={keyOpen} onClose={() => setKeyOpen(false)} />
       <SettingsModal />
+      <SoundModal />
       <LibraryModal />
       <SongsModal />
 
