@@ -54,13 +54,27 @@ textarea::placeholder {
   background: #626262;
 }
 
-/* The panels must be able to shrink. Without this, the main area keeps a minimum width from its content,
-   so dragging the queue divider to make the queue bigger is blocked. */
+/* The panels are flex items. A flex item will not shrink below the width of its content, so wide page content
+   (the home grid, the queue's song rows) stops the divider from moving. These rules let every panel and the
+   content inside it shrink to any width, so the queue can be dragged as wide as the window allows. */
 [data-panel],
-[data-panel] > *,
+[data-panel-id],
+#left,
+#center,
+#right,
+#left > *,
+#center > *,
+#right > *,
 .main-container,
-.Main-section,
 .main-container > *,
-.Main-section > * {
+.Main-section,
+.Main-section > *,
+.playing-section,
+.playing-section > * {
   min-width: 0 !important;
+  max-width: 100%;
+}
+
+#right {
+  overflow: hidden;
 }
