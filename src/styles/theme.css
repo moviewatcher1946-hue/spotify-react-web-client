@@ -25,3 +25,31 @@ input::placeholder,
 textarea::placeholder {
   color: #9ca3af;
 }
+
+/* Panel dividers: the original divider is 1px wide, which is too small to catch with the mouse.
+   This makes the grab area 8px wide, with no negative margins, so it does not overlap the panels.
+   A thin line shows while hovering or dragging. */
+.resize-handler {
+  width: 8px !important;
+  flex: 0 0 8px !important;
+  cursor: col-resize !important;
+  opacity: 1 !important;
+  background: transparent !important;
+  position: relative;
+}
+
+.resize-handler::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 3px;
+  width: 2px;
+  background: transparent;
+  transition: background-color 0.2s;
+}
+
+.resize-handler:hover::after,
+.resize-handler:active::after {
+  background: #626262;
+}
