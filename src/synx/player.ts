@@ -128,36 +128,98 @@ const saveLast = (force = false) => {
   }
 };
 
-// ---- Sound: stereo, equaliser, tone -----------------------------------------------------------
-// The sound goes: player -> stereo widener -> bass and air -> five equaliser bands -> speakers.
-// Created the first time a song plays, because browsers only allow sound effects after a click.
+// ---- Sound: spatial placement, room, equaliser -------------------------------------------------
+// The mix is split into three parts and each part is placed around the listener in 3D:
+//   - the left channel sits on the left,
+//   - the right channel sits on the right,
+//   - the centre (what both channels share, usually the vocal) sits in front.
+// In Immersive mode the parts drift slowly around the listener. A synthetic room adds reverb.
+// Off = the untouched sound. Wide = the parts spread apart, still. Immersive = spread wider, moving, with more room.
+// Built the first time a song plays, because browsers only allow sound effects after a click.
 type Sound = {
   ctx: AudioContext;
-  ll: GainNode;
-  rl: GainNode;
-  lr: GainNode;
-  rr: GainNode;
+  direct: GainNode;
+  spatial: GainNode;
+  eqIn: GainNode;
+  pL: PannerNode;
+  pR: PannerNode;
+  pC: PannerNode;
+  wet: GainNode;
   bass: BiquadFilterNode;
   air: BiquadFilterNode;
   bands: BiquadFilterNode[];
+  timer: ReturnType<typeof setInterval> | null;
 };
 let sound: Sound | null = null;
 
-const WIDTH: Record<Immersive, number> = { off: 1, wide: 1.6, immersive: 2 };
-const BASS_DB: Record<Immersive, number> = { off: 0, wide: 2, immersive: 3 };
-const AIR_DB: Record<Immersive, number> = { off: 0, wide: 2, immersive: 4 };
+// How far the left and right parts sit from the centre (in degrees), how fast they move (radians per second),
+// how much room reverb is mixed in, and the bass and air lift.
+const PROFILE: Record<Immersive, { spread: number; speed: number; wet: number; bass: number; air: number; spatial: number }> = {
+  off: { spread: 0, speed: 0, wet: 0, bass: 0, air: 0, spatial: 0 },
+  wide: { spread: 30, speed: 0, wet: 0.12, bass: 2, air: 2, spatial: 1 },
+  immersive: { spread: 65, speed: 0.12, wet: 0.3, bass: 3, air: 4, spatial: 1 },
+};
+
+// A synthetic room: a short burst of noise that fades out, two channels, about two seconds long.
+const makeRoom = (ctx: AudioContext): AudioBuffer => {
+  const seconds = 2.2;
+  const length = Math.floor(ctx.sampleRate * seconds);
+  const buffer = ctx.createBuffer(2, length, ctx.sampleRate);
+  for (let c = 0; c < 2; c++) {
+    const data = buffer.getChannelData(c);
+    for (let i = 0; i < length; i++) {
+      data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / length, 3);
+    }
+  }
+  return buffer;
+};
+
+const makePanner = (ctx: AudioContext): PannerNode => {
+  const p = ctx.createPanner();
+  p.panningModel = 'HRTF'; // binaural: makes headphones feel like the sound is around you
+  p.distanceModel = 'inverse';
+  p.refDistance = 1;
+  p.rolloffFactor = 0.4;
+  return p;
+};
+
+// Places the three parts around the listener. The listener sits at the origin, facing forward.
+const placeParts = (s: Sound, mode: Immersive) => {
+  const t = s.ctx.currentTime;
+  const p = PROFILE[mode];
+  const drift = p.speed > 0 ? t * p.speed : 0;
+  const radius = 2;
+  const at = (node: PannerNode, deg: number) => {
+    const a = (deg * Math.PI) / 180 + drift;
+    node.positionX.setValueAtTime(Math.sin(a) * radius, t);
+    node.positionY.setValueAtTime(0, t);
+    node.positionZ.setValueAtTime(-Math.cos(a) * radius, t);
+  };
+  at(s.pL, -p.spread);
+  at(s.pR, p.spread);
+  at(s.pC, 0);
+};
 
 const ensureSound = (): Sound | null => {
   if (sound) return sound;
   try {
     const ctx = new AudioContext();
     const source = ctx.createMediaElementSource(audio);
+    const direct = ctx.createGain();
+    const spatial = ctx.createGain();
+    const eqIn = ctx.createGain();
     const splitter = ctx.createChannelSplitter(2);
-    const merger = ctx.createChannelMerger(2);
-    const ll = ctx.createGain();
-    const rl = ctx.createGain();
-    const lr = ctx.createGain();
-    const rr = ctx.createGain();
+    const gL = ctx.createGain();
+    const gR = ctx.createGain();
+    const gM = ctx.createGain();
+    gM.gain.value = 0.5; // the centre is the average of left and right
+    const pL = makePanner(ctx);
+    const pR = makePanner(ctx);
+    const pC = makePanner(ctx);
+    const master = ctx.createGain();
+    const room = ctx.createConvolver();
+    room.buffer = makeRoom(ctx);
+    const wet = ctx.createGain();
     const bass = ctx.createBiquadFilter();
     const air = ctx.createBiquadFilter();
     bass.type = 'lowshelf';
@@ -172,17 +234,32 @@ const ensureSound = (): Sound | null => {
       return b;
     });
 
-    // Left out = a*L + b*R, right out = b*L + a*R. With a=(1+w)/2 and b=(1-w)/2, w>1 spreads the stereo image.
+    // The untouched path (Off mode).
+    source.connect(direct);
+    direct.connect(eqIn);
+
+    // The split path: left, right and centre each go to their own place around the listener.
     source.connect(splitter);
-    splitter.connect(ll, 0);
-    splitter.connect(lr, 0);
-    splitter.connect(rl, 1);
-    splitter.connect(rr, 1);
-    ll.connect(merger, 0, 0);
-    rl.connect(merger, 0, 0);
-    lr.connect(merger, 0, 1);
-    rr.connect(merger, 0, 1);
-    merger.connect(bass);
+    splitter.connect(gL, 0);
+    splitter.connect(gR, 1);
+    splitter.connect(gM, 0);
+    splitter.connect(gM, 1);
+    gL.connect(pL);
+    gR.connect(pR);
+    gM.connect(pC);
+    pL.connect(master);
+    pR.connect(master);
+    pC.connect(master);
+    master.connect(spatial);
+    spatial.connect(eqIn);
+
+    // The room: the placed sound also feeds the room, and the room comes back in quietly.
+    master.connect(room);
+    room.connect(wet);
+    wet.connect(eqIn);
+
+    // Tone and equaliser, then the speakers or headphones.
+    eqIn.connect(bass);
     bass.connect(air);
     let node: AudioNode = air;
     for (const b of bands) {
@@ -191,9 +268,14 @@ const ensureSound = (): Sound | null => {
     }
     node.connect(ctx.destination);
 
-    sound = { ctx, ll, rl, lr, rr, bass, air, bands };
+    const s: Sound = { ctx, direct, spatial, eqIn, pL, pR, pC, wet, bass, air, bands, timer: null };
+    sound = s;
     applySound();
-    return sound;
+    // Keeps the placed parts moving in Immersive mode.
+    s.timer = setInterval(() => {
+      if (sound && PROFILE[state.immersive].speed > 0) placeParts(sound, state.immersive);
+    }, 60);
+    return s;
   } catch {
     return null;
   }
@@ -202,17 +284,16 @@ const ensureSound = (): Sound | null => {
 const applySound = () => {
   if (!sound) return;
   const mode = state.immersive;
-  const w = WIDTH[mode];
-  const a = (1 + w) / 2;
-  const b = (1 - w) / 2;
+  const p = PROFILE[mode];
   const t = sound.ctx.currentTime;
-  sound.ll.gain.setTargetAtTime(a, t, 0.05);
-  sound.rr.gain.setTargetAtTime(a, t, 0.05);
-  sound.rl.gain.setTargetAtTime(b, t, 0.05);
-  sound.lr.gain.setTargetAtTime(b, t, 0.05);
-  sound.bass.gain.setTargetAtTime(BASS_DB[mode], t, 0.05);
-  sound.air.gain.setTargetAtTime(AIR_DB[mode], t, 0.05);
+  const on = mode !== 'off';
+  sound.direct.gain.setTargetAtTime(on ? 0 : 1, t, 0.05);
+  sound.spatial.gain.setTargetAtTime(on ? p.spatial : 0, t, 0.05);
+  sound.wet.gain.setTargetAtTime(p.wet, t, 0.05);
+  sound.bass.gain.setTargetAtTime(p.bass, t, 0.05);
+  sound.air.gain.setTargetAtTime(p.air, t, 0.05);
   sound.bands.forEach((band, i) => band.gain.setTargetAtTime(state.equaliser[i] ?? 0, t, 0.05));
+  if (on) placeParts(sound, mode);
 };
 
 // The stereo mode: off, wide, or immersive. Remembered between visits.
