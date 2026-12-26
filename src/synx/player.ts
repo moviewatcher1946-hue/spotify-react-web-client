@@ -5,6 +5,15 @@ import { coverUrl, playUrl, recordPlay, type Song } from './client';
 export type Repeat = 'off' | 'context' | 'track';
 export type Immersive = 'off' | 'wide' | 'immersive';
 
+// Your personal sound profile. Each value is 0 to 1 except spread, which is in degrees (0 to 90).
+export type SpatialProfile = {
+  spread: number; // how far the left and right parts sit from the centre
+  depth: number; // how strongly the music moves the parts (0 = still, 1 = follows the music closely)
+  room: number; // how much room reverb you hear
+  bright: number; // how much air (top end) is lifted
+};
+export const DEFAULT_SPATIAL: SpatialProfile = { spread: 65, depth: 0.7, room: 0.3, bright: 0.5 };
+
 // The equaliser has five bands. Each gain is in decibels, from -12 to +12.
 export const EQ_FREQUENCIES = [60, 230, 910, 3600, 14000];
 export const EQ_LABELS = ['60 Hz', '230 Hz', '910 Hz', '3.6 kHz', '14 kHz'];
@@ -24,6 +33,7 @@ export type PlayerState = {
   repeat: Repeat;
   immersive: Immersive;
   equaliser: Equaliser;
+  spatial: SpatialProfile;
 };
 
 const audio = new Audio();
@@ -34,6 +44,7 @@ audio.crossOrigin = 'anonymous';
 const IMMERSIVE_KEY = 'synx_immersive';
 const EQ_KEY = 'synx_eq';
 const PRESETS_KEY = 'synx_eq_presets';
+const SPATIAL_KEY = 'synx_spatial';
 
 const readImmersive = (): Immersive => {
   try {
@@ -53,6 +64,25 @@ const readEq = (): Equaliser => {
   }
   return EQ_FREQUENCIES.map(() => 0);
 };
+
+const readSpatial = (): SpatialProfile => {
+  try {
+    const v = JSON.parse(localStorage.getItem(SPATIAL_KEY) || 'null') as Partial<SpatialProfile> | null;
+    if (v) {
+      return {
+        spread: clamp(Number(v.spread ?? DEFAULT_SPATIAL.spread), 0, 90),
+        depth: clamp(Number(v.depth ?? DEFAULT_SPATIAL.depth), 0, 1),
+        room: clamp(Number(v.room ?? DEFAULT_SPATIAL.room), 0, 1),
+        bright: clamp(Number(v.bright ?? DEFAULT_SPATIAL.bright), 0, 1),
+      };
+    }
+  } catch {
+    /* fall through */
+  }
+  return { ...DEFAULT_SPATIAL };
+};
+
+const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
 // The last song, its place in the queue, and the queue itself, remembered between visits.
 const LAST_KEY = 'synx_last';
@@ -87,6 +117,7 @@ let state: PlayerState = {
   repeat: last?.repeat ?? 'off',
   immersive: readImmersive(),
   equaliser: readEq(),
+  spatial: readSpatial(),
 };
 
 // The order songs play in: indexes into the queue. Shuffle changes this, not the queue.
@@ -128,13 +159,14 @@ const saveLast = (force = false) => {
   }
 };
 
-// ---- Sound: spatial placement, room, equaliser -------------------------------------------------
-// The mix is split into three parts and each part is placed around the listener in 3D:
-//   - the left channel sits on the left,
-//   - the right channel sits on the right,
-//   - the centre (what both channels share, usually the vocal) sits in front.
-// In Immersive mode the parts drift slowly around the listener. A synthetic room adds reverb.
-// Off = the untouched sound. Wide = the parts spread apart, still. Immersive = spread wider, moving, with more room.
+// ---- Sound: music-driven spatial placement, room, equaliser ------------------------------------
+// The mix is split into three parts, each placed around the listener in 3D:
+//   - the left channel,
+//   - the right channel,
+//   - the centre (what both channels share, usually the vocal).
+// Every few milliseconds the engine measures how loud each part is. A louder part moves closer, and the
+// parts swing left or right with where the music leans. So the sound moves with the music, not on a timer.
+// Off = the untouched sound. Wide = calmer, narrower movement. Immersive = your full profile.
 // Built the first time a song plays, because browsers only allow sound effects after a click.
 type Sound = {
   ctx: AudioContext;
@@ -144,7 +176,13 @@ type Sound = {
   pL: PannerNode;
   pR: PannerNode;
   pC: PannerNode;
-  wet: GainNode;
+  aL: AnalyserNode;
+  aR: AnalyserNode;
+  aC: AnalyserNode;
+  bL: Float32Array;
+  bR: Float32Array;
+  bC: Float32Array;
+  room: GainNode;
   bass: BiquadFilterNode;
   air: BiquadFilterNode;
   bands: BiquadFilterNode[];
@@ -152,15 +190,7 @@ type Sound = {
 };
 let sound: Sound | null = null;
 
-// How far the left and right parts sit from the centre (in degrees), how fast they move (radians per second),
-// how much room reverb is mixed in, and the bass and air lift.
-const PROFILE: Record<Immersive, { spread: number; speed: number; wet: number; bass: number; air: number; spatial: number }> = {
-  off: { spread: 0, speed: 0, wet: 0, bass: 0, air: 0, spatial: 0 },
-  wide: { spread: 30, speed: 0, wet: 0.12, bass: 2, air: 2, spatial: 1 },
-  immersive: { spread: 65, speed: 0.12, wet: 0.3, bass: 3, air: 4, spatial: 1 },
-};
-
-// A synthetic room: a short burst of noise that fades out, two channels, about two seconds long.
+// The room: a short burst of noise that fades out, two channels, about two seconds long.
 const makeRoom = (ctx: AudioContext): AudioBuffer => {
   const seconds = 2.2;
   const length = Math.floor(ctx.sampleRate * seconds);
@@ -183,21 +213,54 @@ const makePanner = (ctx: AudioContext): PannerNode => {
   return p;
 };
 
-// Places the three parts around the listener. The listener sits at the origin, facing forward.
-const placeParts = (s: Sound, mode: Immersive) => {
+const makeAnalyser = (ctx: AudioContext): { node: AnalyserNode; buf: Float32Array } => {
+  const node = ctx.createAnalyser();
+  node.fftSize = 256;
+  return { node, buf: new Float32Array(node.fftSize) };
+};
+
+// How loud a part is right now (root mean square, roughly 0 to 1).
+const level = (node: AnalyserNode, buf: Float32Array): number => {
+  node.getFloatTimeDomainData(buf);
+  let sum = 0;
+  for (let i = 0; i < buf.length; i++) sum += buf[i] * buf[i];
+  return Math.sqrt(sum / buf.length);
+};
+
+// The effective settings for the current mode: Wide is calmer and narrower, Immersive is your full profile.
+const effective = (): SpatialProfile => {
+  const p = state.spatial;
+  if (state.immersive === 'wide') {
+    return { spread: p.spread * 0.5, depth: p.depth * 0.4, room: p.room * 0.5, bright: p.bright * 0.5 };
+  }
+  return p;
+};
+
+// Places the three parts around the listener from what is playing right now.
+const placeParts = (s: Sound) => {
   const t = s.ctx.currentTime;
-  const p = PROFILE[mode];
-  const drift = p.speed > 0 ? t * p.speed : 0;
-  const radius = 2;
-  const at = (node: PannerNode, deg: number) => {
-    const a = (deg * Math.PI) / 180 + drift;
-    node.positionX.setValueAtTime(Math.sin(a) * radius, t);
-    node.positionY.setValueAtTime(0, t);
-    node.positionZ.setValueAtTime(-Math.cos(a) * radius, t);
+  const eff = effective();
+  const eL = level(s.aL, s.bL);
+  const eR = level(s.aR, s.bR);
+  const eC = level(s.aC, s.bC);
+
+  // Where the music leans: -1 = all left, +1 = all right. The parts swing with it, scaled by depth.
+  const lean = (eR - eL) / (eL + eR + 1e-6);
+  const swing = lean * eff.depth;
+  const radius = 2.4;
+  // Louder parts come closer: pull in by up to 1.2 metres at full depth.
+  const near = (e: number) => radius - Math.min(1.2, e * 8) * eff.depth;
+
+  const place = (node: PannerNode, deg: number, dist: number) => {
+    const a = (deg * Math.PI) / 180;
+    node.positionX.setTargetAtTime(Math.sin(a) * dist, t, 0.05);
+    node.positionY.setTargetAtTime(0, t, 0.05);
+    node.positionZ.setTargetAtTime(-Math.cos(a) * dist, t, 0.05);
   };
-  at(s.pL, -p.spread);
-  at(s.pR, p.spread);
-  at(s.pC, 0);
+
+  place(s.pL, -eff.spread + swing * eff.spread * 0.5, near(eL));
+  place(s.pR, eff.spread + swing * eff.spread * 0.5, near(eR));
+  place(s.pC, swing * eff.spread * 0.25, near(eC));
 };
 
 const ensureSound = (): Sound | null => {
@@ -217,9 +280,12 @@ const ensureSound = (): Sound | null => {
     const pR = makePanner(ctx);
     const pC = makePanner(ctx);
     const master = ctx.createGain();
-    const room = ctx.createConvolver();
-    room.buffer = makeRoom(ctx);
-    const wet = ctx.createGain();
+    const { node: aL, buf: bL } = makeAnalyser(ctx);
+    const { node: aR, buf: bR } = makeAnalyser(ctx);
+    const { node: aC, buf: bC } = makeAnalyser(ctx);
+    const room = ctx.createGain();
+    const convolver = ctx.createConvolver();
+    convolver.buffer = makeRoom(ctx);
     const bass = ctx.createBiquadFilter();
     const air = ctx.createBiquadFilter();
     bass.type = 'lowshelf';
@@ -244,6 +310,10 @@ const ensureSound = (): Sound | null => {
     splitter.connect(gR, 1);
     splitter.connect(gM, 0);
     splitter.connect(gM, 1);
+    // Each part is measured, so the placement can follow the music.
+    gL.connect(aL);
+    gR.connect(aR);
+    gM.connect(aC);
     gL.connect(pL);
     gR.connect(pR);
     gM.connect(pC);
@@ -253,10 +323,10 @@ const ensureSound = (): Sound | null => {
     master.connect(spatial);
     spatial.connect(eqIn);
 
-    // The room: the placed sound also feeds the room, and the room comes back in quietly.
-    master.connect(room);
-    room.connect(wet);
-    wet.connect(eqIn);
+    // The room: the placed sound feeds the room, and the room comes back in at the level you chose.
+    master.connect(convolver);
+    convolver.connect(room);
+    room.connect(eqIn);
 
     // Tone and equaliser, then the speakers or headphones.
     eqIn.connect(bass);
@@ -268,13 +338,32 @@ const ensureSound = (): Sound | null => {
     }
     node.connect(ctx.destination);
 
-    const s: Sound = { ctx, direct, spatial, eqIn, pL, pR, pC, wet, bass, air, bands, timer: null };
+    const s: Sound = {
+      ctx,
+      direct,
+      spatial,
+      eqIn,
+      pL,
+      pR,
+      pC,
+      aL,
+      aR,
+      aC,
+      bL,
+      bR,
+      bC,
+      room,
+      bass,
+      air,
+      bands,
+      timer: null,
+    };
     sound = s;
     applySound();
-    // Keeps the placed parts moving in Immersive mode.
+    // Follows the music: re-places the parts many times a second while a song plays.
     s.timer = setInterval(() => {
-      if (sound && PROFILE[state.immersive].speed > 0) placeParts(sound, state.immersive);
-    }, 60);
+      if (sound && state.immersive !== 'off' && !audio.paused) placeParts(sound);
+    }, 50);
     return s;
   } catch {
     return null;
@@ -284,16 +373,16 @@ const ensureSound = (): Sound | null => {
 const applySound = () => {
   if (!sound) return;
   const mode = state.immersive;
-  const p = PROFILE[mode];
-  const t = sound.ctx.currentTime;
   const on = mode !== 'off';
+  const eff = effective();
+  const t = sound.ctx.currentTime;
   sound.direct.gain.setTargetAtTime(on ? 0 : 1, t, 0.05);
-  sound.spatial.gain.setTargetAtTime(on ? p.spatial : 0, t, 0.05);
-  sound.wet.gain.setTargetAtTime(p.wet, t, 0.05);
-  sound.bass.gain.setTargetAtTime(p.bass, t, 0.05);
-  sound.air.gain.setTargetAtTime(p.air, t, 0.05);
+  sound.spatial.gain.setTargetAtTime(on ? 1 : 0, t, 0.05);
+  sound.room.gain.setTargetAtTime(on ? eff.room * 0.4 : 0, t, 0.05);
+  sound.bass.gain.setTargetAtTime(on ? (mode === 'wide' ? 2 : 3) : 0, t, 0.05);
+  sound.air.gain.setTargetAtTime(on ? eff.bright * 6 : 0, t, 0.05);
   sound.bands.forEach((band, i) => band.gain.setTargetAtTime(state.equaliser[i] ?? 0, t, 0.05));
-  if (on) placeParts(sound, mode);
+  if (on) placeParts(sound);
 };
 
 // The stereo mode: off, wide, or immersive. Remembered between visits.
@@ -307,9 +396,26 @@ export function setImmersive(mode: Immersive): void {
   applySound();
 }
 
+// Your personal sound profile. Remembered between visits.
+export function setSpatial(profile: Partial<SpatialProfile>): void {
+  const next: SpatialProfile = {
+    spread: clamp(Number(profile.spread ?? state.spatial.spread), 0, 90),
+    depth: clamp(Number(profile.depth ?? state.spatial.depth), 0, 1),
+    room: clamp(Number(profile.room ?? state.spatial.room), 0, 1),
+    bright: clamp(Number(profile.bright ?? state.spatial.bright), 0, 1),
+  };
+  try {
+    localStorage.setItem(SPATIAL_KEY, JSON.stringify(next));
+  } catch {
+    /* ignore storage errors */
+  }
+  set({ spatial: next });
+  applySound();
+}
+
 // The five equaliser bands, in decibels. Remembered between visits.
 export function setEqualiser(gains: Equaliser): void {
-  const clean = EQ_FREQUENCIES.map((_, i) => Math.max(-12, Math.min(12, Number(gains[i]) || 0)));
+  const clean = EQ_FREQUENCIES.map((_, i) => clamp(Number(gains[i]) || 0, -12, 12));
   try {
     localStorage.setItem(EQ_KEY, JSON.stringify(clean));
   } catch {
