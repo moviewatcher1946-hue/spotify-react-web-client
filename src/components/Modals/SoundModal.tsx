@@ -1,17 +1,16 @@
-// Sound settings: stereo mode, a five-band equaliser, and presets you can save and recall.
+// Sound settings: stereo mode, your personal sound profile, a five-band equaliser, and presets.
 // Opened from the device button in the bottom bar (it dispatches 'synx-open-sound').
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { Modal } from 'antd';
 import * as player from '../../synx/player';
-import { EQ_FREQUENCIES, EQ_LABELS, type EqPreset, type Immersive } from '../../synx/player';
-import { useSyncExternalStore } from 'react';
+import { DEFAULT_SPATIAL, EQ_FREQUENCIES, EQ_LABELS, type EqPreset, type Immersive } from '../../synx/player';
 
 const useSound = () => useSyncExternalStore(player.subscribe, player.getState);
 
 const MODES: { id: Immersive; label: string; hint: string }[] = [
   { id: 'off', label: 'Off', hint: 'The sound as it is' },
-  { id: 'wide', label: 'Wide', hint: 'The stereo spreads out, with a little more bass and air' },
-  { id: 'immersive', label: 'Immersive', hint: 'The widest sound, with more bass and air' },
+  { id: 'wide', label: 'Wide', hint: 'Calmer: the sound sits a little wider and moves gently with the music' },
+  { id: 'immersive', label: 'Immersive', hint: 'Full: the sound moves with the music and fills the room' },
 ];
 
 const button: React.CSSProperties = {
@@ -23,6 +22,7 @@ const button: React.CSSProperties = {
   cursor: 'pointer',
 };
 const section: React.CSSProperties = { display: 'flex', flexDirection: 'column', gap: 10, marginBottom: 22 };
+const row: React.CSSProperties = { display: 'grid', gridTemplateColumns: '110px 1fr 56px', gap: 10, alignItems: 'center' };
 
 export const SoundModal = () => {
   const s = useSound();
@@ -46,15 +46,10 @@ export const SoundModal = () => {
     setName('');
   };
 
-  const applyPreset = (p: EqPreset) => player.setEqualiser(p.gains);
-
-  const deletePreset = (p: EqPreset) => {
-    player.deletePreset(p.name);
-    setPresets(player.getPresets());
-  };
+  const profile = s.spatial;
 
   return (
-    <Modal open={open} onCancel={() => setOpen(false)} footer={null} title='Sound' width={560}>
+    <Modal open={open} onCancel={() => setOpen(false)} footer={null} title='Sound' width={580}>
       <div style={section}>
         <strong>Stereo</strong>
         <div style={{ display: 'flex', gap: 8 }}>
@@ -76,9 +71,69 @@ export const SoundModal = () => {
       </div>
 
       <div style={section}>
+        <strong>Your sound</strong>
+        <span style={{ opacity: 0.7 }}>
+          Tune it to how you hear. It is saved on this device, and it changes the Immersive mode.
+        </span>
+        <label style={row}>
+          <span>Width</span>
+          <input
+            type='range'
+            min={0}
+            max={90}
+            step={1}
+            value={profile.spread}
+            onChange={(e) => player.setSpatial({ spread: Number(e.target.value) })}
+          />
+          <span style={{ textAlign: 'right' }}>{Math.round(profile.spread)}°</span>
+        </label>
+        <label style={row}>
+          <span>Movement</span>
+          <input
+            type='range'
+            min={0}
+            max={100}
+            step={1}
+            value={Math.round(profile.depth * 100)}
+            onChange={(e) => player.setSpatial({ depth: Number(e.target.value) / 100 })}
+          />
+          <span style={{ textAlign: 'right' }}>{Math.round(profile.depth * 100)}%</span>
+        </label>
+        <label style={row}>
+          <span>Room</span>
+          <input
+            type='range'
+            min={0}
+            max={100}
+            step={1}
+            value={Math.round(profile.room * 100)}
+            onChange={(e) => player.setSpatial({ room: Number(e.target.value) / 100 })}
+          />
+          <span style={{ textAlign: 'right' }}>{Math.round(profile.room * 100)}%</span>
+        </label>
+        <label style={row}>
+          <span>Brightness</span>
+          <input
+            type='range'
+            min={0}
+            max={100}
+            step={1}
+            value={Math.round(profile.bright * 100)}
+            onChange={(e) => player.setSpatial({ bright: Number(e.target.value) / 100 })}
+          />
+          <span style={{ textAlign: 'right' }}>{Math.round(profile.bright * 100)}%</span>
+        </label>
+        <div>
+          <button style={button} onClick={() => player.setSpatial({ ...DEFAULT_SPATIAL })}>
+            Reset to standard
+          </button>
+        </div>
+      </div>
+
+      <div style={section}>
         <strong>Equaliser</strong>
         {EQ_FREQUENCIES.map((_, i) => (
-          <label key={i} style={{ display: 'grid', gridTemplateColumns: '80px 1fr 48px', gap: 10, alignItems: 'center' }}>
+          <label key={i} style={row}>
             <span>{EQ_LABELS[i]}</span>
             <input
               type='range'
@@ -92,7 +147,10 @@ export const SoundModal = () => {
                 player.setEqualiser(next);
               }}
             />
-            <span style={{ textAlign: 'right' }}>{(s.equaliser[i] ?? 0) > 0 ? '+' : ''}{s.equaliser[i] ?? 0} dB</span>
+            <span style={{ textAlign: 'right' }}>
+              {(s.equaliser[i] ?? 0) > 0 ? '+' : ''}
+              {s.equaliser[i] ?? 0} dB
+            </span>
           </label>
         ))}
         <div>
@@ -120,10 +178,16 @@ export const SoundModal = () => {
         ) : (
           presets.map((p) => (
             <div key={p.name} style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-              <button style={{ ...button, flex: 1, textAlign: 'left' }} onClick={() => applyPreset(p)}>
+              <button style={{ ...button, flex: 1, textAlign: 'left' }} onClick={() => player.setEqualiser(p.gains)}>
                 {p.name}
               </button>
-              <button style={button} onClick={() => deletePreset(p)}>
+              <button
+                style={button}
+                onClick={() => {
+                  player.deletePreset(p.name);
+                  setPresets(player.getPresets());
+                }}
+              >
                 Delete
               </button>
             </div>
