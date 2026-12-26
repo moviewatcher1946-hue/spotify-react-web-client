@@ -336,9 +336,8 @@ const ensureSound = (): Sound | null => {
     const { node: aL, buf: bL } = makeAnalyser(ctx, 256);
     const { node: aR, buf: bR } = makeAnalyser(ctx, 256);
     const { node: aC, buf: bC } = makeAnalyser(ctx, 256);
-    const { node: aMix, buf: bMixTime } = makeAnalyser(ctx, 2048);
-    void bMixTime;
-    const bMix = new Float32Array(aMix.frequencyBinCount);
+    const { node: aMix } = makeAnalyser(ctx, 2048);
+    const bMix: Float32Array<ArrayBuffer> = new Float32Array(new ArrayBuffer(aMix.frequencyBinCount * 4));
     const room = ctx.createGain();
     const convolver = ctx.createConvolver();
     convolver.buffer = makeRoom(ctx);
