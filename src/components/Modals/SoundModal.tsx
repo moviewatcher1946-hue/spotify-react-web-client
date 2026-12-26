@@ -1,4 +1,4 @@
-// Sound settings: stereo mode, your personal sound profile, a five-band equaliser, and presets.
+// Sound settings: stereo mode, Auto Tune, your personal sound profile, a five-band equaliser, and presets.
 // Opened from the device button in the bottom bar (it dispatches 'synx-open-sound').
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { Modal } from 'antd';
@@ -68,6 +68,27 @@ export const SoundModal = () => {
           ))}
         </div>
         <span style={{ opacity: 0.7 }}>{MODES.find((m) => m.id === s.immersive)?.hint}</span>
+      </div>
+
+      <div style={section}>
+        <strong>Auto Tune</strong>
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+          <button
+            style={{
+              ...button,
+              background: s.autoTune ? '#fff' : '#222',
+              color: s.autoTune ? '#000' : 'inherit',
+            }}
+            onClick={() => player.setAutoTune(!s.autoTune)}
+          >
+            {s.autoTune ? 'On' : 'Off'}
+          </button>
+          <span style={{ opacity: 0.7 }}>
+            {s.autoTune
+              ? 'The tone adapts to each song as it plays. Your equaliser below is added to it.'
+              : 'Off: only your equaliser below is used.'}
+          </span>
+        </div>
       </div>
 
       <div style={section}>
