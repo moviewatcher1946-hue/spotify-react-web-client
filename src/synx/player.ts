@@ -45,6 +45,10 @@ export type PlayerState = {
   autoTune: boolean; // adjusts the equaliser to each song, in real time
 };
 
+// A buffer the browser's audio measuring functions can fill. They require a plain ArrayBuffer behind it.
+type Buffer32 = Float32Array<ArrayBuffer>;
+const buffer32 = (length: number): Buffer32 => new Float32Array(new ArrayBuffer(length * 4));
+
 const audio = new Audio();
 audio.preload = 'metadata'; // fetch only what plays, not the whole song ahead of time
 // The audio must be readable by the sound effects. The Synx play route allows this (see the server).
@@ -197,10 +201,10 @@ type Sound = {
   aR: AnalyserNode;
   aC: AnalyserNode;
   aMix: AnalyserNode;
-  bL: Float32Array;
-  bR: Float32Array;
-  bC: Float32Array;
-  bMix: Float32Array<ArrayBuffer>;
+  bL: Buffer32;
+  bR: Buffer32;
+  bC: Buffer32;
+  bMix: Buffer32;
   room: GainNode;
   bass: BiquadFilterNode;
   air: BiquadFilterNode;
@@ -233,14 +237,8 @@ const makePanner = (ctx: AudioContext): PannerNode => {
   return p;
 };
 
-const makeAnalyser = (ctx: AudioContext, size: number): { node: AnalyserNode; buf: Float32Array } => {
-  const node = ctx.createAnalyser();
-  node.fftSize = size;
-  return { node, buf: new Float32Array(node.fftSize) };
-};
-
 // How loud a part is right now (root mean square, roughly 0 to 1).
-const level = (node: AnalyserNode, buf: Float32Array): number => {
+const level = (node: AnalyserNode, buf: Buffer32): number => {
   node.getFloatTimeDomainData(buf);
   let sum = 0;
   for (let i = 0; i < buf.length; i++) sum += buf[i] * buf[i];
@@ -333,11 +331,20 @@ const ensureSound = (): Sound | null => {
     const pR = makePanner(ctx);
     const pC = makePanner(ctx);
     const master = ctx.createGain();
-    const { node: aL, buf: bL } = makeAnalyser(ctx, 256);
-    const { node: aR, buf: bR } = makeAnalyser(ctx, 256);
-    const { node: aC, buf: bC } = makeAnalyser(ctx, 256);
-    const { node: aMix } = makeAnalyser(ctx, 2048);
-    const bMix: Float32Array<ArrayBuffer> = new Float32Array(new ArrayBuffer(aMix.frequencyBinCount * 4));
+
+    const aL = ctx.createAnalyser();
+    aL.fftSize = 256;
+    const aR = ctx.createAnalyser();
+    aR.fftSize = 256;
+    const aC = ctx.createAnalyser();
+    aC.fftSize = 256;
+    const aMix = ctx.createAnalyser();
+    aMix.fftSize = 2048;
+    const bL = buffer32(aL.fftSize);
+    const bR = buffer32(aR.fftSize);
+    const bC = buffer32(aC.fftSize);
+    const bMix = buffer32(aMix.frequencyBinCount);
+
     const room = ctx.createGain();
     const convolver = ctx.createConvolver();
     convolver.buffer = makeRoom(ctx);
