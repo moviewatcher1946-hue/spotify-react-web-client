@@ -17,6 +17,14 @@ export const DEFAULT_SPATIAL: SpatialProfile = { spread: 65, depth: 0.7, room: 0
 // The equaliser has five bands. Each gain is in decibels, from -12 to +12.
 export const EQ_FREQUENCIES = [60, 230, 910, 3600, 14000];
 export const EQ_LABELS = ['60 Hz', '230 Hz', '910 Hz', '3.6 kHz', '14 kHz'];
+// The frequency range each band covers, for measuring the song. Edges are in Hz.
+const EQ_RANGES: [number, number][] = [
+  [20, 150],
+  [150, 500],
+  [500, 2000],
+  [2000, 7000],
+  [7000, 20000],
+];
 export type Equaliser = number[];
 export type EqPreset = { name: string; gains: Equaliser };
 
@@ -34,6 +42,7 @@ export type PlayerState = {
   immersive: Immersive;
   equaliser: Equaliser;
   spatial: SpatialProfile;
+  autoTune: boolean; // adjusts the equaliser to each song, in real time
 };
 
 const audio = new Audio();
@@ -45,6 +54,9 @@ const IMMERSIVE_KEY = 'synx_immersive';
 const EQ_KEY = 'synx_eq';
 const PRESETS_KEY = 'synx_eq_presets';
 const SPATIAL_KEY = 'synx_spatial';
+const AUTOTUNE_KEY = 'synx_autotune';
+
+const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
 const readImmersive = (): Immersive => {
   try {
@@ -82,7 +94,13 @@ const readSpatial = (): SpatialProfile => {
   return { ...DEFAULT_SPATIAL };
 };
 
-const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+const readAutoTune = (): boolean => {
+  try {
+    return localStorage.getItem(AUTOTUNE_KEY) === 'on';
+  } catch {
+    return false;
+  }
+};
 
 // The last song, its place in the queue, and the queue itself, remembered between visits.
 const LAST_KEY = 'synx_last';
@@ -118,6 +136,7 @@ let state: PlayerState = {
   immersive: readImmersive(),
   equaliser: readEq(),
   spatial: readSpatial(),
+  autoTune: readAutoTune(),
 };
 
 // The order songs play in: indexes into the queue. Shuffle changes this, not the queue.
@@ -159,14 +178,12 @@ const saveLast = (force = false) => {
   }
 };
 
-// ---- Sound: music-driven spatial placement, room, equaliser ------------------------------------
+// ---- Sound: music-driven placement, auto tune, room, equaliser --------------------------------
 // The mix is split into three parts, each placed around the listener in 3D:
-//   - the left channel,
-//   - the right channel,
-//   - the centre (what both channels share, usually the vocal).
-// Every few milliseconds the engine measures how loud each part is. A louder part moves closer, and the
-// parts swing left or right with where the music leans. So the sound moves with the music, not on a timer.
-// Off = the untouched sound. Wide = calmer, narrower movement. Immersive = your full profile.
+//   - the left channel, the right channel, and the centre (usually the vocal).
+// Several times a second the engine measures how loud each part is. A louder part moves closer, and the
+// parts swing left or right with where the music leans. With Auto Tune on, it also measures the song's
+// tone and nudges each equaliser band toward an even balance, so the tone adapts to the song as it plays.
 // Built the first time a song plays, because browsers only allow sound effects after a click.
 type Sound = {
   ctx: AudioContext;
@@ -179,13 +196,16 @@ type Sound = {
   aL: AnalyserNode;
   aR: AnalyserNode;
   aC: AnalyserNode;
+  aMix: AnalyserNode;
   bL: Float32Array;
   bR: Float32Array;
   bC: Float32Array;
+  bMix: Float32Array<ArrayBuffer>;
   room: GainNode;
   bass: BiquadFilterNode;
   air: BiquadFilterNode;
   bands: BiquadFilterNode[];
+  autoOffset: number[]; // what Auto Tune adds to each band right now, in decibels
   timer: ReturnType<typeof setInterval> | null;
 };
 let sound: Sound | null = null;
@@ -213,9 +233,9 @@ const makePanner = (ctx: AudioContext): PannerNode => {
   return p;
 };
 
-const makeAnalyser = (ctx: AudioContext): { node: AnalyserNode; buf: Float32Array } => {
+const makeAnalyser = (ctx: AudioContext, size: number): { node: AnalyserNode; buf: Float32Array } => {
   const node = ctx.createAnalyser();
-  node.fftSize = 256;
+  node.fftSize = size;
   return { node, buf: new Float32Array(node.fftSize) };
 };
 
@@ -263,6 +283,39 @@ const placeParts = (s: Sound) => {
   place(s.pC, swing * eff.spread * 0.25, near(eC));
 };
 
+// Auto Tune: measures the song's average level in each band and moves each band toward the average,
+// so the tone evens out. Changes are limited to 6 dB either way, and they settle smoothly.
+const autoTune = (s: Sound) => {
+  const bins = s.aMix.frequencyBinCount;
+  const sampleRate = s.ctx.sampleRate;
+  const db = s.bMix;
+  s.aMix.getFloatFrequencyData(db);
+
+  const levels = EQ_RANGES.map(([lo, hi]) => {
+    const from = Math.max(1, Math.floor((lo * s.aMix.fftSize) / sampleRate));
+    const to = Math.min(bins - 1, Math.ceil((hi * s.aMix.fftSize) / sampleRate));
+    let sum = 0;
+    let count = 0;
+    for (let i = from; i <= to; i++) {
+      if (Number.isFinite(db[i])) {
+        sum += db[i];
+        count++;
+      }
+    }
+    return count ? sum / count : -120;
+  });
+
+  const avg = levels.reduce((a, b) => a + b, 0) / levels.length;
+  const t = s.ctx.currentTime;
+  s.bands.forEach((band, i) => {
+    // Quiet bands are lifted, loud bands are eased back, a little at a time.
+    const want = clamp((avg - levels[i]) * 0.25, -6, 6);
+    s.autoOffset[i] = s.autoOffset[i] * 0.9 + want * 0.1;
+    const manual = state.equaliser[i] ?? 0;
+    band.gain.setTargetAtTime(clamp(manual + s.autoOffset[i], -12, 12), t, 0.3);
+  });
+};
+
 const ensureSound = (): Sound | null => {
   if (sound) return sound;
   try {
@@ -280,9 +333,12 @@ const ensureSound = (): Sound | null => {
     const pR = makePanner(ctx);
     const pC = makePanner(ctx);
     const master = ctx.createGain();
-    const { node: aL, buf: bL } = makeAnalyser(ctx);
-    const { node: aR, buf: bR } = makeAnalyser(ctx);
-    const { node: aC, buf: bC } = makeAnalyser(ctx);
+    const { node: aL, buf: bL } = makeAnalyser(ctx, 256);
+    const { node: aR, buf: bR } = makeAnalyser(ctx, 256);
+    const { node: aC, buf: bC } = makeAnalyser(ctx, 256);
+    const { node: aMix, buf: bMixTime } = makeAnalyser(ctx, 2048);
+    void bMixTime;
+    const bMix = new Float32Array(aMix.frequencyBinCount);
     const room = ctx.createGain();
     const convolver = ctx.createConvolver();
     convolver.buffer = makeRoom(ctx);
@@ -304,13 +360,15 @@ const ensureSound = (): Sound | null => {
     source.connect(direct);
     direct.connect(eqIn);
 
+    // The whole mix is measured for Auto Tune.
+    source.connect(aMix);
+
     // The split path: left, right and centre each go to their own place around the listener.
     source.connect(splitter);
     splitter.connect(gL, 0);
     splitter.connect(gR, 1);
     splitter.connect(gM, 0);
     splitter.connect(gM, 1);
-    // Each part is measured, so the placement can follow the music.
     gL.connect(aL);
     gR.connect(aR);
     gM.connect(aC);
@@ -349,21 +407,26 @@ const ensureSound = (): Sound | null => {
       aL,
       aR,
       aC,
+      aMix,
       bL,
       bR,
       bC,
+      bMix,
       room,
       bass,
       air,
       bands,
+      autoOffset: EQ_FREQUENCIES.map(() => 0),
       timer: null,
     };
     sound = s;
     applySound();
-    // Follows the music: re-places the parts many times a second while a song plays.
+    // Follows the music: re-places the parts and tunes the tone while a song plays.
     s.timer = setInterval(() => {
-      if (sound && state.immersive !== 'off' && !audio.paused) placeParts(sound);
-    }, 50);
+      if (!sound || audio.paused) return;
+      if (state.immersive !== 'off') placeParts(sound);
+      if (state.autoTune) autoTune(sound);
+    }, 60);
     return s;
   } catch {
     return null;
@@ -381,7 +444,11 @@ const applySound = () => {
   sound.room.gain.setTargetAtTime(on ? eff.room * 0.4 : 0, t, 0.05);
   sound.bass.gain.setTargetAtTime(on ? (mode === 'wide' ? 2 : 3) : 0, t, 0.05);
   sound.air.gain.setTargetAtTime(on ? eff.bright * 6 : 0, t, 0.05);
-  sound.bands.forEach((band, i) => band.gain.setTargetAtTime(state.equaliser[i] ?? 0, t, 0.05));
+  sound.bands.forEach((band, i) => {
+    // Without Auto Tune the bands follow your manual settings exactly.
+    const auto = state.autoTune ? sound!.autoOffset[i] : 0;
+    band.gain.setTargetAtTime(clamp((state.equaliser[i] ?? 0) + auto, -12, 12), t, 0.05);
+  });
   if (on) placeParts(sound);
 };
 
@@ -393,6 +460,18 @@ export function setImmersive(mode: Immersive): void {
     /* ignore storage errors */
   }
   set({ immersive: mode });
+  applySound();
+}
+
+// Auto Tune on or off. When on, the equaliser adapts to each song as it plays. Remembered between visits.
+export function setAutoTune(on: boolean): void {
+  try {
+    localStorage.setItem(AUTOTUNE_KEY, on ? 'on' : 'off');
+  } catch {
+    /* ignore storage errors */
+  }
+  if (sound) sound.autoOffset = EQ_FREQUENCIES.map(() => 0);
+  set({ autoTune: on });
   applySound();
 }
 
